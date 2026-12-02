@@ -21,6 +21,7 @@ local SLOTS = {
 local tool = DanTools:AddTool({
 	key = "ilvl",
 	name = "Item Level",
+	desc = "Item levels on gear icons",
 })
 
 local function itemLevel(link)

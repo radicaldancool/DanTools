@@ -27,6 +27,7 @@ local HOVER = [[Interface\QuestFrame\UI-QuestTitleHighlight]]
 local tool = DanTools:AddTool({
 	key = "enemy",
 	name = "Enemy Alert",
+	desc = "Lists enemy players nearby",
 	display = { width = 320, lines = 10, icons = true, pos = { "CENTER", "CENTER", 0, 160 }, hideIdle = true },
 	options = {
 		{ type = "header", label = "Sound" },
@@ -222,27 +223,50 @@ end
 -- A row's text. Grudge players get a skull in front and "GRUDGE x2" (how often they killed you) behind.
 local function rowText(entry)
 	local grudge = entry.grudge and DanTools.GrudgeEntry and DanTools.GrudgeEntry(entry.name)
-	if not grudge then return entry.text end
+	if not grudge then return entry.pinned and (entry.text .. "  |cff909090PIN|r") or entry.text end
 	local kills = #grudge.deaths
+	if entry.pinned then return ("%s %s  |cffffd100GRUDGE%s|r  |cff909090PIN|r"):format(SKULL, entry.text,
+		kills > 0 and (" x" .. kills) or "") end
 	return ("%s %s  |cffffd100GRUDGE%s|r"):format(SKULL, entry.text, kills > 0 and (" x" .. kills) or "")
 end
 
--- Picks who is on the rows ("Rows" of them at most): Grudge players first, then everyone else,
--- newest on top in both.
+-- Pinned players: name -> { class, text }, kept between sessions. They stay on the list, seen or
+-- not, until unpinned.
+local function pins()
+	local account = DanTools.account
+	if not account then return {} end
+	account.pins = account.pins or {}
+	return account.pins
+end
+
+-- Picks who is on the rows ("Rows" of them at most): pinned players first, then Grudge players, then
+-- everyone else, newest on top in each.
 local function arrange()
 	local limit = math.min(tool.db.rows, #tool.lines)
 	wipe(shown)
-	for pass = 1, 2 do
+	for pass = 1, 3 do
 		for i = #entries, 1, -1 do
 			local entry = entries[i]
-			if #shown < limit and entry.grudge == (pass == 1) then shown[#shown + 1] = entry end
+			local rank = entry.pinned and 1 or entry.grudge and 2 or 3
+			if #shown < limit and rank == pass then shown[#shown + 1] = entry end
 		end
 	end
 end
 
 local function redraw()
-	for _, entry in ipairs(entries) do -- the Grudge list may have changed since they were seen
+	local pinned, have = pins(), {}
+	for _, entry in ipairs(entries) do -- the Grudge list and the pins may have changed since they were seen
 		entry.grudge = DanTools.GrudgeEntry and DanTools.GrudgeEntry(entry.name) and true or false
+		entry.pinned = pinned[entry.name] ~= nil
+		have[entry.name] = true
+	end
+	for name, pin in pairs(pinned) do -- a pinned player not seen yet: listed from what the pin remembers
+		if not have[name] then
+			local color = pin.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[pin.class]
+			entries[#entries + 1] = { name = name, first = name:match("^%S+") or name, class = pin.class,
+				text = pin.text or (color and color.colorStr and ("|c" .. color.colorStr .. name .. "|r")) or name, seenAt = GetTime(), pinned = true, unseen = true,
+				grudge = DanTools.GrudgeEntry and DanTools.GrudgeEntry(name) and true or false }
+		end
 	end
 	arrange()
 	local lines, idle = tool.lines, #shown == 0
@@ -262,25 +286,66 @@ local function redraw()
 	syncRows()
 end
 
--- Right-clicking a row: one button at the cursor, which adds that player to the Grudge list or takes
--- them off. It goes away by itself if left alone.
+-- Takes pinned players who were never seen this session off the list once their pin is gone.
+local function dropUnpinned()
+	local pinned = pins()
+	for i = #entries, 1, -1 do
+		if entries[i].unseen and not pinned[entries[i].name] then table.remove(entries, i) end
+	end
+	if tool.db.enabled then redraw() end
+end
+
+function DanTools.EnemyPinned(name)
+	return pins()[name] ~= nil
+end
+
+-- Pins a player to the list, or unpins them. Returns whether they're pinned now.
+function DanTools.EnemyPin(name, class)
+	local pinned = pins()
+	if pinned[name] then
+		pinned[name] = nil
+	else
+		local pin = { class = class }
+		for _, entry in ipairs(entries) do
+			if entry.name == name then pin.class, pin.text = entry.class, entry.text end
+		end
+		pinned[name] = pin
+	end
+	dropUnpinned()
+	return pinned[name] ~= nil
+end
+
+tool.buttons = { { text = "Clear pins", onClick = function()
+	wipe(pins())
+	dropUnpinned()
+end } }
+
+-- Right-clicking a row: a small menu at the cursor to pin that player, and to add them to the Grudge
+-- list or take them off. It goes away by itself if left alone.
 local menu
 function openMenu(entry)
-	local grudgeTool = DanTools.byKey.grudge
-	if not (grudgeTool and grudgeTool.db.enabled and DanTools.GrudgeToggle) then return end
 	if not menu then
-		menu = CreateFrame("Button", nil, UIParent, "UIPanelButtonTemplate")
+		menu = CreateFrame("Frame", nil, UIParent)
 		menu:SetFrameStrata("DIALOG")
-		menu:SetSize(130, 24)
-		menu:SetScript("OnClick", function(self)
-			self:Hide()
-			local name = self.entry.name
-			if not DanTools.GrudgeToggle(name) and tool.db.grudgeOnly then
+		menu:SetSize(130, 48)
+		local function item(row, onClick)
+			local b = CreateFrame("Button", nil, menu, "UIPanelButtonTemplate")
+			b:SetSize(130, 24)
+			b:SetPoint("TOPLEFT", 0, -(row - 1) * 24)
+			b:SetScript("OnClick", function()
+				menu:Hide()
+				onClick(menu.entry)
+				redraw()
+			end)
+			return b
+		end
+		menu.pin = item(1, function(picked) DanTools.EnemyPin(picked.name, picked.class) end)
+		menu.grudge = item(2, function(picked)
+			if not DanTools.GrudgeToggle(picked.name) and tool.db.grudgeOnly and not picked.pinned then
 				for i = #entries, 1, -1 do
-					if entries[i].name == name then table.remove(entries, i) end
+					if entries[i].name == picked.name then table.remove(entries, i) end
 				end
 			end
-			redraw()
 		end)
 		menu:SetScript("OnUpdate", function(self, dt)
 			self.away = self:IsMouseOver() and 0 or self.away + dt
@@ -288,7 +353,11 @@ function openMenu(entry)
 		end)
 	end
 	menu.entry, menu.away = entry, 0
-	menu:SetText(DanTools.GrudgeEntry(entry.name) and "Remove grudge" or "Add grudge")
+	menu.pin:SetText(pins()[entry.name] and "Unpin" or "Pin")
+	local grudgeTool = DanTools.byKey.grudge
+	local grudgeOn = grudgeTool and grudgeTool.db.enabled and DanTools.GrudgeToggle and true or false
+	menu.grudge:SetShown(grudgeOn)
+	if grudgeOn then menu.grudge:SetText(DanTools.GrudgeEntry(entry.name) and "Remove grudge" or "Add grudge") end
 	local x, y = GetCursorPosition()
 	local scale = UIParent:GetEffectiveScale()
 	menu:ClearAllPoints()
@@ -305,31 +374,33 @@ local function note(unit)
 		if e.name == name then at = i end
 	end
 	if plain(UnitIsDead(unit)) then -- a corpse comes off the list
-		if at then
+		if at and not entries[at].pinned then
 			table.remove(entries, at)
 			redraw()
 		end
 		return
 	end
 	local grudge = DanTools.GrudgeEntry and DanTools.GrudgeEntry(name)
-	if tool.db.grudgeOnly and not grudge then return end
+	local pin = pins()[name]
+	if tool.db.grudgeOnly and not grudge and not pin then return end
 	local now = GetTime()
 	local entry = at and entries[at]
 	-- new to the list, or back after long enough out of sight: the only times the alert may sound
-	local arrived = not entry or now - entry.seenAt > REALERT
+	local arrived = not entry or entry.unseen or now - entry.seenAt > REALERT
 	if not entry then
 		entry = { name = name, first = first }
 		entries[#entries + 1] = entry
 	end
 	local _, class = UnitClass(unit)
 	entry.class, entry.grudge = plain(class), grudge and true or false
-	entry.text, entry.seenAt = describe(unit, name, entry.class), now
-	if #entries > KEEP then -- full: whoever was seen longest ago goes
-		local oldest = 1
+	entry.text, entry.seenAt, entry.unseen = describe(unit, name, entry.class), now, nil
+	if pin then pin.class, pin.text = entry.class, entry.text end
+	if #entries > KEEP then -- full: whoever was seen longest ago goes, pinned players aside
+		local oldest
 		for i, e in ipairs(entries) do
-			if e.seenAt < entries[oldest].seenAt then oldest = i end
+			if not pins()[e.name] and (not oldest or e.seenAt < entries[oldest].seenAt) then oldest = i end
 		end
-		table.remove(entries, oldest)
+		if oldest then table.remove(entries, oldest) end
 	end
 	if arrived and (not alerted[name] or now - alerted[name] > REALERT) then
 		alerted[name] = now
@@ -357,7 +428,7 @@ tool.frame:SetScript("OnUpdate", function(_, dt)
 	end
 	local now = GetTime()
 	for i = #entries, 1, -1 do
-		if now - entries[i].seenAt > tool.db.stay then table.remove(entries, i) end
+		if not entries[i].pinned and now - entries[i].seenAt > tool.db.stay then table.remove(entries, i) end
 	end
 	redraw() -- also keeps the buttons over the rows after the display is moved or resized
 end)
@@ -376,7 +447,7 @@ end)
 function tool:OnOption(key, value)
 	if key == "grudgeOnly" and value then -- the others come off now, not when their time runs out
 		for i = #entries, 1, -1 do
-			if not entries[i].grudge then table.remove(entries, i) end
+			if not entries[i].grudge and not entries[i].pinned then table.remove(entries, i) end
 		end
 	end
 	if self.db.enabled then redraw() else syncRows() end

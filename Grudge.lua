@@ -16,6 +16,7 @@ local SHOWN_DEATHS = 5                -- most recent deaths listed per player
 local tool = DanTools:AddTool({
 	key = "grudge",
 	name = "Grudge List",
+	desc = "Remembers who killed you",
 })
 
 local db           -- DanTools.account.grudge: { killers = { name -> entry }, lastDeath = report }
@@ -283,6 +284,14 @@ local function newRow(i)
 		db.killers[row.name] = nil
 		refreshWindow()
 	end)
+	row.pin = CreateFrame("Button", nil, row, "UIPanelButtonTemplate") -- keeps them on the Enemy Alert list
+	row.pin:SetSize(64, 20)
+	row.pin:SetPoint("TOPRIGHT", -4, -26)
+	row.pin:SetScript("OnClick", function()
+		local entry = db.killers[row.name]
+		if DanTools.EnemyPin and entry then DanTools.EnemyPin(row.name, entry.class) end
+		refreshWindow()
+	end)
 	local rule = row:CreateTexture(nil, "BACKGROUND")
 	rule:SetColorTexture(1, 1, 1, 0.08)
 	rule:SetHeight(1)
@@ -314,7 +323,8 @@ function refreshWindow()
 		end
 		row.name = name
 		row.text:SetText(table.concat(lines, "\n"))
-		row:SetHeight(math.max(row.text:GetStringHeight() + 12, 30))
+		row.pin:SetText(DanTools.EnemyPinned and DanTools.EnemyPinned(name) and "Unpin" or "Pin")
+		row:SetHeight(math.max(row.text:GetStringHeight() + 12, 52))
 		row:ClearAllPoints()
 		row:SetPoint("TOPLEFT", window.content, "TOPLEFT", 0, -y)
 		row:Show()
@@ -437,6 +447,17 @@ SlashCmdList.GRUDGE = function(msg)
 		else
 			print("|cffff00ffGrudge:|r no killer in recap.")
 		end
+	elseif cmd == "pin" then -- "/grudge pin Name": pins or unpins someone on the list
+		local wanted = msg:match("^%s*%S+%s+(.-)%s*$")
+		for name, entry in pairs(db.killers) do
+			if wanted and name:lower() == wanted:lower() and DanTools.EnemyPin then
+				local now = DanTools.EnemyPin(name, entry.class)
+				print(("|cffff00ffGrudge:|r %s %s."):format(now and "pinned" or "unpinned", name))
+				refreshWindow()
+				return
+			end
+		end
+		print("|cffff00ffGrudge:|r not on the list.")
 	elseif cmd == "forget" then
 		local forget = msg:match("^%s*%S+%s+(.-)%s*$")
 		for name in pairs(db.killers) do

@@ -9,6 +9,7 @@ local RULE = 5
 local tool = DanTools:AddTool({
 	key = "fsr",
 	name = "Five-Second Rule",
+	desc = "Countdown to mana regen",
 	display = { width = 70, lines = 1, pos = { "CENTER", "CENTER", 0, -330 }, hideIdle = true },
 	options = {
 		{ type = "header", label = "Show" },

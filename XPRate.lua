@@ -10,6 +10,7 @@ local RESUME_WITHIN = 5 * 60
 local tool = DanTools:AddTool({
 	key = "xp",
 	name = "XP Rate",
+	desc = "XP per hour, time to level",
 	display = { width = 130, lines = 2, pos = { "CENTER", "CENTER", 0, -260 } },
 	options = {
 		{ key = "levelTime", label = "Time to level", default = true },

@@ -40,6 +40,7 @@ local HOVER_PAGES = { MultiBarBottomLeftButton = 6, MultiBarBottomRightButton = 
 local tool = DanTools:AddTool({
 	key = "mouseover",
 	name = "Mouseover Cast",
+	desc = "Choose which spells follow the cursor",
 	startOff = true, -- it changes where your spells go, so it's yours to switch on
 	options = {
 		{ type = "header", label = "At cursor" },

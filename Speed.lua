@@ -8,6 +8,7 @@ local BASE = BASE_MOVEMENT_SPEED or 7
 local tool = DanTools:AddTool({
 	key = "speed",
 	name = "Speed",
+	desc = "Movement speed",
 	display = { width = 90, lines = 1, pos = { "CENTER", "CENTER", 0, -180 } },
 })
 

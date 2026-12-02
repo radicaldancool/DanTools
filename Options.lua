@@ -375,7 +375,8 @@ local function buildGeneralPage()
 	check(page, "Lock displays", function() return DanTools.account.locked end, function(on) DanTools:SetLocked(on) end)
 	header(page, "Tools")
 	for _, tool in ipairs(DanTools.tools) do
-		check(page, tool.name, function() return tool.db.enabled end, function(on) toggleTool(tool, on) end)
+		local label = tool.desc and ("%s  |cff808080%s|r"):format(tool.name, tool.desc) or tool.name
+		check(page, label, function() return tool.db.enabled end, function(on) toggleTool(tool, on) end)
 	end
 	page:SetHeight(-page.y + 10)
 	return page
@@ -429,7 +430,8 @@ end
 
 local function buildToolPage(tool)
 	local page = newPage()
-	add(page, text(page, tool.name, "GameFontNormalLarge"), 28)
+	add(page, text(page, tool.name, "GameFontNormalLarge"), tool.desc and 20 or 28)
+	if tool.desc then add(page, text(page, tool.desc, "GameFontDisableSmall"), 20) end
 	check(page, "Enabled", function() return tool.db.enabled end, function(on) toggleTool(tool, on) end)
 	if tool.display and tool.display.hideIdle ~= nil then
 		check(page, "Hide when inactive", function() return tool.db.hideIdle end, function(on)

@@ -17,6 +17,7 @@ local FOOD = { ["Food"] = true, ["Refreshment"] = true, ["Food & Drink"] = true 
 local tool = DanTools:AddTool({
 	key = "drink",
 	name = "Drink Timer",
+	desc = "Time left eating or drinking",
 	display = { width = 110, lines = 2, pos = { "CENTER", "CENTER", 0, -360 }, hideIdle = true },
 	options = {
 		{ type = "header", label = "Show" },

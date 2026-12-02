@@ -21,6 +21,7 @@ local STICKY = 3        -- seconds a fight stays up, and can still become a kill
 local tool = DanTools:AddTool({
 	key = "ttk",
 	name = "Time to Kill",
+	desc = "Kill time, mana cost, kill count",
 	display = { width = 120, lines = 3, pos = { "CENTER", "CENTER", 0, -220 }, hideIdle = false },
 	options = { { key = "showMana", label = "Mana", default = true } },
 })

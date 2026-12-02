@@ -14,6 +14,7 @@ local LAST_BAG = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS -- carried bags a
 local tool = DanTools:AddTool({
 	key = "bagvalue",
 	name = "Bag Value",
+	desc = "Vendor prices, cheapest item marked",
 	bindings = { { key = "keep", label = "Keep item", default = "ALT-RightButton" } },
 })
 

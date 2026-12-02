@@ -6,6 +6,7 @@ local _, DanTools = ...
 local tool = DanTools:AddTool({
 	key = "quest",
 	name = "Quest Sound",
+	desc = "Sound on quest accept",
 	options = {
 		{ key = "gap", label = "Cooldown (s)", type = "number", default = 3, min = 0, max = 60, step = 1 },
 	},
