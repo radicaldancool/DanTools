@@ -13,8 +13,7 @@ on-screen display can be dragged, locked and restyled (font, size, background, b
 | Gold Rate | Gold per hour, with earned and spent totals. |
 | Five-Second Rule | Countdown until mana regen resumes after spending mana, as a bar or text. |
 | Drink Timer | Time until you are full while eating or drinking, as bars or text. |
-| Enemy Alert | Lists nearby enemy players, Grudge players on top. Click a row to target them. |
-| Grudge List | Remembers enemy players who killed you, and marks their nameplate and tooltip. |
+| Enemy Alert | Lists nearby enemy players, Grudge players on top. Click a row to target them. Its Grudge list remembers enemy players who killed you, and marks their nameplate and tooltip. |
 | Bag Value | Vendor price on bag items, with the cheapest item outlined. |
 | Item Level | Item level on gear in your bags and on the character screen. |
 | Quest Sound | Plays a clip when you accept a quest. |
@@ -35,7 +34,7 @@ the folder has to be named `DanTools`.
 
 Four tools play a sound clip, each with a toggle on that tool's settings page: Enemy Alert (an enemy
 player is detected), Drink Timer (you start drinking), XP Rate (you level up) and Quest Sound (you
-accept a quest). To use your own,
+accept a quest). The Sounds page lists them all, and each can play one of the game's sounds instead. To use your own,
 replace the `.ogg` files in the `Sounds` folder and restart the game.
 
 ## Commands

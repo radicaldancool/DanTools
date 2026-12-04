@@ -22,6 +22,7 @@ local tool = DanTools:AddTool({
 	key = "ttk",
 	name = "Time to Kill",
 	desc = "Kill time, mana cost, kill count",
+	group = "info", -- shares one settings page with the other info displays
 	display = { width = 120, lines = 3, pos = { "CENTER", "CENTER", 0, -220 }, hideIdle = false },
 	options = { { key = "showMana", label = "Mana", default = true } },
 })

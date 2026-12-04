@@ -10,6 +10,7 @@ local tool = DanTools:AddTool({
 	key = "gold",
 	name = "Gold Rate",
 	desc = "Gold per hour",
+	group = "info", -- shares one settings page with the other info displays
 	display = { width = 140, lines = 1, pos = { "CENTER", "CENTER", 0, -300 } },
 	bindings = {
 		{ key = "toggle", label = "Per hour / total", default = "LeftButton" },

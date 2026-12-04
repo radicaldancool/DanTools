@@ -32,7 +32,38 @@ function DanTools.PlayOwnSound(name)
 	local ok, played = pcall(PlaySoundFile, file, "Master")
 	return (ok and played) and true or false
 end
+-- What an alert can play: this addon's own clip for it, or one of the game's sounds.
+DanTools.SOUND_CHOICES = { "DanTools", "Ping", "Raid warning", "Ready check", "Level up", "Quest done",
+	"Whisper", "Alarm", "Queue pop", "Coins", "Bell", "Charge" }
+local OWN_SOUNDS = { ["Charge"] = "Charge" } -- choices that are clips of this addon's, whatever the alert
+local GAME_SOUNDS = { ["Ping"] = 3175, ["Raid warning"] = 8959, ["Ready check"] = 8960, ["Level up"] = 888,
+	["Quest done"] = 878, ["Whisper"] = 3081, ["Alarm"] = 12867, ["Queue pop"] = 8459, ["Coins"] = 120,
+	["Bell"] = 6674 }
+
+-- Plays an alert's sound: the game sound picked, else the addon's clip. Returns whether it played.
+function DanTools.PlayPick(pick, clip)
+	if OWN_SOUNDS[pick] then return DanTools.PlayOwnSound(OWN_SOUNDS[pick]) end
+	local id = GAME_SOUNDS[pick]
+	if id then
+		local ok, played = pcall(PlaySound, id, "Master")
+		return (ok and played) and true or false
+	end
+	return DanTools.PlayOwnSound(clip)
+end
+
 local CLEAR, BLACK = { 0, 0, 0, 0 }, { 0, 0, 0, 1 }
+local WHITE, NO_LOOK = { 1, 1, 1 }, {}
+
+-- A look's background and border on a frame.
+function DanTools.Backdrop(frame, look)
+	local bg, edge = look.bg or CLEAR, look.borderColor or BLACK
+	frame:SetBackdrop({
+		bgFile = "Interface\\Buttons\\WHITE8x8",
+		edgeFile = look.border and "Interface\\Buttons\\WHITE8x8" or nil, edgeSize = look.borderSize or 1,
+	})
+	frame:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 1)
+	if look.border then frame:SetBackdropBorderColor(edge[1], edge[2], edge[3], edge[4] or 1) end
+end
 
 function DanTools.plain(v)
 	if issecretvalue and issecretvalue(v) then return nil end
@@ -153,12 +184,22 @@ local function createDisplay(tool)
 	frame:SetScript("OnDragStart", function(self)
 		if DanTools.account.locked then return end
 		dragged = true
+		if DanTools:InPanel(tool) then -- part of the info panel: the whole panel moves
+			tool.panelDrag = true
+			DanTools:DragPanel(true)
+			return
+		end
 		tool.dragging = true
 		self:StartMoving()
 	end)
 	-- Also runs if the display is hidden mid-drag. A drag that never gets stopped leaves the frame
 	-- stuck to the cursor, where it swallows every click.
 	local function stopDrag(self)
+		if tool.panelDrag then
+			tool.panelDrag = nil
+			DanTools:DragPanel(false)
+			return
+		end
 		if not tool.dragging then return end
 		tool.dragging = nil
 		self:StopMovingOrSizing()
@@ -206,6 +247,7 @@ function DanTools:AddTool(tool)
 end
 
 function DanTools:Place(tool)
+	if self:InPanel(tool) then return end -- the panel stacks it
 	local p = tool.db.pos or tool.display.pos
 	tool.frame:ClearAllPoints()
 	tool.frame:SetPoint(p[1], UIParent, p[2], p[3], p[4])
@@ -213,7 +255,7 @@ end
 
 -- Height of a row: a line with an icon (tool.display.icons).
 function DanTools:RowHeight(tool)
-	return (tool.db.look.size or 12) + 10
+	return (self:Look(tool).size or 12) + 10
 end
 
 -- Stacks what the display is showing, top to bottom, and sizes the frame (and so its background)
@@ -222,7 +264,7 @@ end
 -- A line with an icon is a row: taller, with the text left-aligned beside the icon (line.noIcon
 -- turns that off for a line).
 function DanTools:Layout(tool)
-	local size = tool.db.look.size or 12
+	local size = self:Look(tool).size or 12
 	local stack = tool.stack or tool.lines
 	local left, right, barWidth = 0, 0, nil
 	for _, item in ipairs(stack) do
@@ -351,24 +393,23 @@ function DanTools:SetLines(tool, ...)
 	if relayout then self:Layout(tool) end
 end
 
--- tool.db.look = { font, size, bg = { r, g, b, a }, border, borderColor = { r, g, b, a } }, all optional
+-- A look: { font, size, color = { r, g, b }, bg = { r, g, b, a }, border, borderSize,
+-- borderColor = { r, g, b, a } }, all optional. A display has its own (tool.db.look); the ones in
+-- the info panel take the panel's, and leave the background and border to it.
 function DanTools:ApplyLook(tool)
-	local look, frame = tool.db.look, tool.frame
+	local look, frame, inPanel = self:Look(tool), tool.frame, self:InPanel(tool)
 	local path, size = self:FontPath(look.font), look.size or 12
-	for _, line in ipairs(tool.lines) do line:SetFont(path, size, "OUTLINE") end
+	local color = look.color or WHITE
+	local function style(text)
+		text:SetFont(path, size, "OUTLINE")
+		text:SetTextColor(color[1], color[2], color[3])
+	end
+	for _, line in ipairs(tool.lines) do style(line) end
 	for _, bar in ipairs(tool.bars or {}) do
-		for _, text in pairs(bar.texts) do text:SetFont(path, size, "OUTLINE") end
-		bar.outside:SetFont(path, size, "OUTLINE")
+		for _, text in pairs(bar.texts) do style(text) end
+		style(bar.outside)
 	end
-	if frame.SetBackdrop then
-		local bg, edge = look.bg or CLEAR, look.borderColor or BLACK
-		frame:SetBackdrop({
-			bgFile = "Interface\\Buttons\\WHITE8x8",
-			edgeFile = look.border and "Interface\\Buttons\\WHITE8x8" or nil, edgeSize = 1,
-		})
-		frame:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 1)
-		if look.border then frame:SetBackdropBorderColor(edge[1], edge[2], edge[3], edge[4] or 1) end
-	end
+	if frame.SetBackdrop then DanTools.Backdrop(frame, inPanel and NO_LOOK or look) end
 	self:Layout(tool)
 end
 
@@ -744,6 +785,9 @@ loader:SetScript("OnEvent", function(self, event)
 		account.imported = account.imported or {}
 		account.minimap = account.minimap or {}
 		DanTools.account = account
+		DanToolsDB.infoPanel = DanToolsDB.infoPanel or {}
+		DanTools.panelDB = DanToolsDB.infoPanel
+		DanTools.panelDB.look = DanTools.panelDB.look or {}
 		hookBags()
 		-- every tool gets its settings, then its OnLoad, before any is switched on: tools use each other
 		for _, tool in ipairs(DanTools.tools) do
@@ -773,6 +817,7 @@ loader:SetScript("OnEvent", function(self, event)
 			end
 			DanTools:SetEnabled(tool, db.enabled)
 		end
+		DanTools:ApplyPanel()
 		if DanTools.Options then DanTools.Options.Init() end
 		watchMana()
 		self:RegisterEvent("BAG_UPDATE_DELAYED")
@@ -789,3 +834,89 @@ loader:SetScript("OnEvent", function(self, event)
 		DanTools:RefreshBags()
 	end
 end)
+
+---------------------------------------------------------------------------------------------------
+-- Info panel: with DanToolsDB.infoPanel.on, the info displays (tool.group == "info") that are on
+-- stack up in one frame with one look, and drag as one. Each still shows and hides as it did.
+
+local panel
+local PANEL_POS = { "TOP", "CENTER", 0, -180 }
+
+function DanTools:InPanel(tool)
+	return tool.group == "info" and self.panelDB ~= nil and self.panelDB.on == true
+end
+
+function DanTools:Look(tool)
+	if self:InPanel(tool) then return self.panelDB.look end
+	return tool.db.look
+end
+
+local function placePanel()
+	local p = DanTools.panelDB.pos or PANEL_POS
+	panel:ClearAllPoints()
+	panel:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+end
+
+function DanTools:LayoutPanel()
+	if not panel then return end
+	if not self.panelDB.on then
+		panel:Hide()
+		return
+	end
+	local y, width = 0, 0
+	for _, tool in ipairs(self.tools) do
+		local frame = tool.frame
+		if tool.group == "info" and frame and tool.db.enabled and frame:IsShown() and frame:GetAlpha() > 0 then
+			frame:ClearAllPoints()
+			frame:SetPoint("TOP", panel, "TOP", 0, -y)
+			y = y + frame:GetHeight()
+			width = math.max(width, frame:GetWidth())
+		end
+	end
+	panel:SetShown(y > 0)
+	if y > 0 then panel:SetSize(width, y) end
+end
+
+function DanTools:DragPanel(on)
+	if not panel then return end
+	if on then
+		panel:StartMoving()
+	else
+		panel:StopMovingOrSizing()
+		local x, top = panel:GetCenter(), panel:GetTop()
+		if x and top then self.panelDB.pos = { "TOP", "BOTTOMLEFT", x, top } end
+		placePanel()
+	end
+end
+
+function DanTools:ResetPanel()
+	self.panelDB.pos = nil
+	if panel then placePanel() end
+end
+
+-- After the panel is switched on or off, or its look changes.
+function DanTools:ApplyPanel()
+	if not panel then
+		if not self.panelDB.on then return end
+		panel = CreateFrame("Frame", "DanTools_InfoPanel", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		panel:SetClampedToScreen(true)
+		panel:SetMovable(true)
+		panel:SetSize(10, 10)
+		local driver, since = CreateFrame("Frame"), 0
+		driver:SetScript("OnUpdate", function(_, dt)
+			since = since + dt
+			if since < 0.2 then return end
+			since = 0
+			DanTools:LayoutPanel()
+		end)
+	end
+	if panel.SetBackdrop then DanTools.Backdrop(panel, self.panelDB.look) end
+	placePanel()
+	for _, tool in ipairs(self.tools) do
+		if tool.group == "info" and tool.frame and tool.db then
+			self:Place(tool)
+			self:ApplyLook(tool)
+		end
+	end
+	self:LayoutPanel()
+end

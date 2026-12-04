@@ -11,10 +11,12 @@ local tool = DanTools:AddTool({
 	key = "xp",
 	name = "XP Rate",
 	desc = "XP per hour, time to level",
+	group = "info", -- shares one settings page with the other info displays
 	display = { width = 130, lines = 2, pos = { "CENTER", "CENTER", 0, -260 } },
 	options = {
 		{ key = "levelTime", label = "Time to level", default = true },
 		{ key = "levelSound", label = "Level-up sound", default = true },
+		{ key = "levelPick", label = "Plays", type = "choice", choices = DanTools.SOUND_CHOICES, default = "DanTools", needs = "levelSound", clip = "LevelUp" },
 	},
 	bindings = {
 		{ key = "toggle", label = "Per min / hour", default = "LeftButton" },
@@ -84,6 +86,8 @@ function tool:OnOption()
 end
 
 local tick = 0
+tool.sounds = { { toggle = "levelSound", pick = "levelPick" } }
+
 tool.frame:SetScript("OnUpdate", function(_, dt) -- the rate drifts down while you aren't earning XP
 	tick = tick + dt
 	if tick < 1 then return end
@@ -94,7 +98,7 @@ tool.frame:SetScript("OnEvent", function(_, event)
 	if event == "PLAYER_XP_UPDATE" then
 		onXP()
 	elseif event == "PLAYER_LEVEL_UP" then
-		if tool.db.levelSound then DanTools.PlayOwnSound("LevelUp") end
+		if tool.db.levelSound then DanTools.PlayPick(tool.db.levelPick, "LevelUp") end
 	else -- PLAYER_LOGOUT, also fires on /reload
 		tool.db.lastSeen = time()
 	end

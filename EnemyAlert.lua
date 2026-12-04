@@ -27,28 +27,34 @@ local HOVER = [[Interface\QuestFrame\UI-QuestTitleHighlight]]
 local tool = DanTools:AddTool({
 	key = "enemy",
 	name = "Enemy Alert",
-	desc = "Lists enemy players nearby",
+	desc = "Lists enemies nearby, remembers killers",
 	display = { width = 320, lines = 10, icons = true, pos = { "CENTER", "CENTER", 0, 160 }, hideIdle = true },
 	options = {
+		{ key = "list", label = "Enemy list", default = true },
+		{ key = "grudgeOn", label = "Grudge list", default = true },
 		{ type = "header", label = "Sound" },
 		{ key = "sound", label = "Sound", default = true },
-		{ key = "ownSound", label = "Custom sound", default = true, needs = "sound" }, -- Sounds/EnemyAlert.ogg in place of the ping
+		{ key = "soundPick", label = "Plays", type = "choice", choices = DanTools.SOUND_CHOICES, default = "DanTools", needs = "sound", clip = "EnemyAlert" },
 		{ key = "cooldown", label = "Cooldown (s)", type = "number", default = 2, min = 0, max = 60, step = 1, needs = "sound" },
 		{ key = "muteTowns", label = "Mute neutral towns", default = true, needs = "sound" },
 		{ type = "header", label = "Grudge" },
-		{ key = "warn", label = "Screen warning", default = true },
+		{ key = "warn", label = "Screen warning", default = true, needs = "grudgeOn" },
+		{ key = "grudgeSound", label = "Grudge sound", default = true, needs = "grudgeOn" },
+		{ key = "grudgePick", label = "Plays", type = "choice", choices = DanTools.SOUND_CHOICES, default = "Raid warning", needs = "grudgeSound", clip = "EnemyAlert" },
 		{ type = "header", label = "List" },
-		{ key = "announce", label = "Announce to", type = "choice", choices = { "Party", "Raid", "Guild", "Say" }, default = "Party" },
-		{ key = "grudgeOnly", label = "Grudge only", default = false },
-		{ key = "click", label = "Click to target", default = true },
-		{ key = "stay", label = "Stay (s)", type = "number", default = 60, min = 10, max = 600, step = 10 },
-		{ key = "rows", label = "Rows", type = "number", default = 5, min = 1, max = 10, step = 1 }, -- max = display.lines
+		{ key = "announce", label = "Announce to", type = "choice", choices = { "Party", "Raid", "Guild", "Say" }, default = "Party", needs = "list" },
+		{ key = "grudgeOnly", label = "Grudge only", default = false, needs = "grudgeOn" },
+		{ key = "click", label = "Click to target", default = true, needs = "list" },
+		{ key = "stay", label = "Stay (s)", type = "number", default = 60, min = 10, max = 600, step = 10, needs = "list" },
+		{ key = "rows", label = "Rows", type = "number", default = 5, min = 1, max = 10, step = 1, needs = "list" }, -- max = display.lines
 	},
 })
 
 local entries = {} -- oldest first: { name, first, class, grudge, text, seenAt }
 local shown = {}   -- the entries on the rows, top to bottom: Grudge players, then the newest
 local alerted = {} -- name -> when the alert last sounded for them
+tool.sounds = { { toggle = "sound", pick = "soundPick" }, { toggle = "grudgeSound", pick = "grudgePick", label = "Grudge" } }
+local syncGrudge, applyList -- defined with the tool's handlers, at the end
 local lastSound, lastWarning = -1000, -1000 -- when your sound or the ping last played, and the raid warning
 
 for _, line in ipairs(tool.lines) do line.back:SetColorTexture(0.9, 0, 0, 0.4) end -- shown on Grudge rows
@@ -80,17 +86,14 @@ end
 -- Grudge players get the raid warning as well, whatever the cooldown and wherever you are.
 local function alertSound(grudge, now)
 	local quiet = tool.db.muteTowns and inNeutralTown()
-	if not quiet and now - lastSound >= math.max(tool.db.cooldown, MIN_GAP) then
-		local played = tool.db.ownSound and DanTools.PlayOwnSound("EnemyAlert")
-		if not played and not grudge then
-			PlaySound(SOUND, "Master")
-			played = true
-		end
-		if played then lastSound = now end
+	grudge = grudge and tool.db.grudgeSound
+	if tool.db.sound and not quiet and now - lastSound >= math.max(tool.db.cooldown, MIN_GAP) then
+		if not DanTools.PlayPick(tool.db.soundPick, "EnemyAlert") then PlaySound(SOUND, "Master") end
+		lastSound = now
 	end
 	if grudge and now - lastWarning >= MIN_GAP then
 		lastWarning = now
-		PlaySound(GRUDGE_SOUND, "Master")
+		if not DanTools.PlayPick(tool.db.grudgePick, "EnemyAlert") then PlaySound(GRUDGE_SOUND, "Master") end
 	end
 end
 
@@ -351,6 +354,7 @@ tool.buttons = {
 		dropUnpinned()
 	end },
 	{ text = "Clear ignores", onClick = function() wipe(ignored()) end },
+	{ text = "Grudge list", onClick = function() if DanTools.GrudgeWindow then DanTools.GrudgeWindow() end end },
 }
 
 -- Right-clicking a row: a small menu at the cursor to pin that player, and to add them to the Grudge
@@ -414,7 +418,7 @@ function openMenu(entry)
 end
 
 local function note(unit)
-	if not plain(UnitExists(unit)) or not isEnemyPlayer(unit) then return end
+	if not tool.db.list or not plain(UnitExists(unit)) or not isEnemyPlayer(unit) then return end
 	local name, first = DanTools.FullName(unit)
 	if not name or ignored()[name] then return end
 	local at
@@ -453,7 +457,7 @@ local function note(unit)
 	end
 	if arrived and (not alerted[name] or now - alerted[name] > REALERT) then
 		alerted[name] = now
-		if tool.db.sound then alertSound(grudge, now) end
+		alertSound(grudge, now)
 		if grudge and tool.db.warn and RaidNotice_AddMessage and RaidWarningFrame then
 			RaidNotice_AddMessage(RaidWarningFrame, name, ChatTypeInfo["RAID_WARNING"])
 		end
@@ -502,19 +506,58 @@ function tool:OnOption(key, value)
 			if not entries[i].grudge and not entries[i].pinned then table.remove(entries, i) end
 		end
 	end
-	if self.db.enabled then redraw() else syncRows() end
+	if key == "list" then applyList() end
+	if key == "grudgeOn" then syncGrudge() end
+	if self.db.enabled and self.db.list then redraw() else syncRows() end
+end
+
+-- The Grudge list is its own hidden tool (Grudge.lua), switched from here: on while this tool and
+-- "Grudge list" both are.
+function syncGrudge()
+	local grudge = DanTools.byKey.grudge
+	if grudge and grudge.db then DanTools:SetEnabled(grudge, tool.db.enabled and tool.db.grudgeOn) end
+end
+
+-- "Enemy list" off: nothing is listed and the display is gone, while the Grudge list carries on.
+function applyList()
+	local frame = tool.frame
+	frame:UnregisterAllEvents()
+	if tool.db.enabled and tool.db.list then
+		frame:Show()
+		frame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+		frame:RegisterEvent("PLAYER_TARGET_CHANGED")
+		frame:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
+		redraw()
+	else
+		frame:Hide()
+		wipe(entries)
+		wipe(shown)
+		syncRows()
+	end
+end
+
+-- Enemy Alert and Grudge List were two tools: the first run after they became one carries over
+-- which of them was on.
+function tool:OnLoad()
+	local db, grudge = self.db, DanTools.byKey.grudge
+	if db.ownSound == false then db.soundPick = "Ping" end -- "Custom sound" off, from before sounds could be picked
+	db.ownSound = nil
+	if not db.merged then
+		db.merged = true
+		local listWas, grudgeWas = db.enabled, grudge and grudge.db.enabled
+		if listWas or grudgeWas then
+			db.list, db.grudgeOn, db.enabled = listWas and true or false, grudgeWas and true or false, true
+		end
+	end
+	if grudge then grudge.db.enabled = db.enabled and db.grudgeOn and true or false end
 end
 
 function tool:OnEnable()
-	self.frame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
-	self.frame:RegisterEvent("PLAYER_TARGET_CHANGED")
-	self.frame:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
-	redraw()
+	applyList()
+	syncGrudge()
 end
 
 function tool:OnDisable()
-	self.frame:UnregisterAllEvents()
-	wipe(entries)
-	wipe(shown)
-	syncRows()
+	applyList()
+	syncGrudge()
 end

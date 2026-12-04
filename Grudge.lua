@@ -17,6 +17,7 @@ local tool = DanTools:AddTool({
 	key = "grudge",
 	name = "Grudge List",
 	desc = "Remembers who killed you",
+	hidden = true, -- part of Enemy Alert in the settings window, which switches it
 })
 
 local db           -- DanTools.account.grudge: { killers = { name -> entry }, lastDeath = report }
@@ -404,7 +405,7 @@ local function toggleWindow()
 	window:SetShown(not window:IsShown())
 end
 
-tool.buttons = { { text = "Open list", onClick = toggleWindow } }
+DanTools.GrudgeWindow = toggleWindow
 
 local function setNote(name, text)
 	local entry = db.killers[name]

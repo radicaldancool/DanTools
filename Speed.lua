@@ -9,6 +9,7 @@ local tool = DanTools:AddTool({
 	key = "speed",
 	name = "Speed",
 	desc = "Movement speed",
+	group = "info", -- shares one settings page with the other info displays
 	display = { width = 90, lines = 1, pos = { "CENTER", "CENTER", 0, -180 } },
 })
 

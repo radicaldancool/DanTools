@@ -18,6 +18,7 @@ local tool = DanTools:AddTool({
 	key = "drink",
 	name = "Drink Timer",
 	desc = "Time left eating or drinking",
+	group = "info", -- shares one settings page with the other info displays
 	display = { width = 110, lines = 2, pos = { "CENTER", "CENTER", 0, -360 }, hideIdle = true },
 	options = {
 		{ type = "header", label = "Show" },
@@ -25,6 +26,7 @@ local tool = DanTools:AddTool({
 		{ key = "timer", label = "Timer", default = true },
 		{ key = "bar", label = "Bar", default = true },
 		{ key = "sound", label = "Sound", default = true },
+		{ key = "soundPick", label = "Plays", type = "choice", choices = DanTools.SOUND_CHOICES, default = "DanTools", needs = "sound", clip = "Drink" },
 		{ type = "header", label = "Bar" },
 		{ key = "labelAt", label = "Label position", type = "choice", choices = DanTools.LABEL_PLACES, default = "In bar",
 			needs = "bar" },
@@ -102,12 +104,14 @@ local function resource(bar, ends, label, track, value, max, color, now)
 	return ""
 end
 
+tool.sounds = { { toggle = "sound", pick = "soundPick" } }
+
 local function update()
 	local db = tool.db
 	local drink, food = buffs()
 	local now = GetTime()
 	local busy = drink ~= nil or food ~= nil
-	if busy and consuming == false and db.sound then DanTools.PlayOwnSound("Drink") end
+	if busy and consuming == false and db.sound then DanTools.PlayPick(db.soundPick, "Drink") end
 	consuming = busy
 	if not drink then wipe(mana) end
 	if not food then wipe(health) end

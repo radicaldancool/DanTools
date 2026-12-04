@@ -274,10 +274,11 @@ local function showFontPopup(anchor, onPick)
 end
 
 -- Font, text size, background and border for one text display.
+-- With no tool it's the info panel's look.
 local function appearance(page, tool)
-	local look = tool.db.look
+	local look = tool and tool.db.look or DanTools.panelDB.look
 	local function apply()
-		DanTools:ApplyLook(tool)
+		if tool then DanTools:ApplyLook(tool) else DanTools:ApplyPanel() end
 		page:Refresh()
 	end
 	header(page, "Appearance")
@@ -297,6 +298,14 @@ local function appearance(page, tool)
 		look.size = size
 		apply()
 	end, 8, 32, 1)
+
+	rowLabel(page, "Text")
+	local textColor = swatch(page, function() return look.color or { 1, 1, 1, 1 } end, function(c)
+		look.color = c
+		apply()
+	end)
+	textColor:SetPoint("TOPLEFT", page, "TOPLEFT", 110, page.y - 1)
+	page.y = page.y - 26
 
 	rowLabel(page, "Background")
 	local bg = swatch(page, function() return look.bg or CLEAR end, function(c)
@@ -321,6 +330,10 @@ local function appearance(page, tool)
 		apply()
 	end)
 	borderColor:SetPoint("TOPLEFT", page, "TOPLEFT", 110, borderY - 2)
+	stepper(page, "Border size", function() return look.borderSize or 1 end, function(size)
+		look.borderSize = size
+		apply()
+	end, 1, 6, 1)
 
 	page.y = page.y - 6
 	local all = button(page, "Apply to all", 110, function()
@@ -332,6 +345,12 @@ local function appearance(page, tool)
 				end
 				DanTools:ApplyLook(other)
 			end
+		end
+		if tool then -- the panel takes it too
+			local panelLook = DanTools.panelDB.look
+			wipe(panelLook)
+			for k, v in pairs(look) do panelLook[k] = type(v) == "table" and CopyTable(v) or v end
+			DanTools:ApplyPanel()
 		end
 	end)
 	all:SetPoint("TOPLEFT", page, "TOPLEFT", 0, page.y)
@@ -375,8 +394,10 @@ local function buildGeneralPage()
 	check(page, "Lock displays", function() return DanTools.account.locked end, function(on) DanTools:SetLocked(on) end)
 	header(page, "Tools")
 	for _, tool in ipairs(DanTools.tools) do
-		local label = tool.desc and ("%s  |cff808080%s|r"):format(tool.name, tool.desc) or tool.name
-		check(page, label, function() return tool.db.enabled end, function(on) toggleTool(tool, on) end)
+		if not tool.hidden then
+			local label = tool.desc and ("%s  |cff808080%s|r"):format(tool.name, tool.desc) or tool.name
+			check(page, label, function() return tool.db.enabled end, function(on) toggleTool(tool, on) end)
+		end
 	end
 	page:SetHeight(-page.y + 10)
 	return page
@@ -387,6 +408,7 @@ local function optionRow(page, tool, o)
 	local function get() return tool.db[o.key] end
 	local function set(value)
 		tool.db[o.key] = value
+		if o.clip then DanTools.PlayPick(value, o.clip) end -- a sound just picked: hear it
 		if tool.OnOption then tool:OnOption(o.key, value) end
 		page:Refresh()
 	end
@@ -428,9 +450,69 @@ local function optionRow(page, tool, o)
 	end)
 end
 
+-- Tools with the same "group" share one entry in the list: the page of each has the group's name
+-- on top and a button per tool in it.
+local GROUPS = { info = "Draggable Info Displays" }
+local groupLast = {} -- group -> the tool of it last looked at
+
+-- Every sound alert in one place: the same switches and choices as on each tool's own page.
+local function buildSoundsPage()
+	local page = newPage()
+	add(page, text(page, "Sounds", "GameFontNormalLarge"), 28)
+	for _, tool in ipairs(DanTools.tools) do
+		for _, sound in ipairs(tool.sounds or {}) do
+			header(page, sound.label or tool.name)
+			for _, o in ipairs(tool.options or {}) do
+				if o.key and (o.key == sound.toggle or o.key == sound.pick) then optionRow(page, tool, o) end
+			end
+		end
+	end
+	page:SetHeight(-page.y + 10)
+	return page
+end
+
+local PANEL_KEY = "info:panel" -- the page for the info panel itself
+
+local function groupOf(key)
+	if key == PANEL_KEY then return "info" end
+	local tool = DanTools.byKey[key]
+	return tool and GROUPS[tool.group] and tool.group or nil
+end
+
+local function groupTabs(page, group, current)
+	add(page, text(page, GROUPS[group], "GameFontNormalLarge"), 28)
+	local members = { { name = "Panel", key = PANEL_KEY } }
+	for _, other in ipairs(DanTools.tools) do
+		if other.group == group and not other.hidden then members[#members + 1] = other end
+	end
+	for i, other in ipairs(members) do
+		local tab = button(page, other.name, 138, function() Options.Select(other.key) end)
+		tab:SetPoint("TOPLEFT", page, "TOPLEFT", ((i - 1) % 3) * 144, page.y)
+		if other.key == current then tab:LockHighlight() end
+		if i % 3 == 0 or i == #members then page.y = page.y - 26 end
+	end
+	page.y = page.y - 10
+end
+
+local function buildPanelPage()
+	local page = newPage()
+	groupTabs(page, "info", PANEL_KEY)
+	check(page, "Single panel", function() return DanTools.panelDB.on end, function(on)
+		DanTools.panelDB.on = on or nil
+		DanTools:ApplyPanel()
+	end)
+	local reset = button(page, "Reset position", 138, function() DanTools:ResetPanel() end)
+	reset:SetPoint("TOPLEFT", page, "TOPLEFT", 0, page.y - 6)
+	page.y = page.y - 32
+	appearance(page)
+	page:SetHeight(-page.y + 10)
+	return page
+end
+
 local function buildToolPage(tool)
 	local page = newPage()
-	add(page, text(page, tool.name, "GameFontNormalLarge"), tool.desc and 20 or 28)
+	if GROUPS[tool.group] then groupTabs(page, tool.group, tool.key) end
+	add(page, text(page, tool.name, GROUPS[tool.group] and "GameFontNormal" or "GameFontNormalLarge"), tool.desc and 20 or 28)
 	if tool.desc then add(page, text(page, tool.desc, "GameFontDisableSmall"), 20) end
 	check(page, "Enabled", function() return tool.db.enabled end, function(on) toggleTool(tool, on) end)
 	if tool.display and tool.display.hideIdle ~= nil then
@@ -487,7 +569,7 @@ function Options.RefreshList()
 	if not window then return end
 	for key, b in pairs(listButtons) do
 		local tool = DanTools.byKey[key]
-		b.selected:SetShown(key == selected)
+		b.selected:SetShown(key == selected or (selected ~= nil and groupOf(selected) == key))
 		if tool and not tool.db.enabled then
 			b.text:SetTextColor(0.5, 0.5, 0.5)
 		else
@@ -500,10 +582,19 @@ function Options.Select(key)
 	if fontPopup then fontPopup:Hide() end
 	if menu then menu:Hide() end
 	if selected and pages[selected] then pages[selected]:Hide() end
+	if GROUPS[key] then -- the group's entry in the list: back to its tool last looked at, or its first
+		local first
+		for _, tool in ipairs(DanTools.tools) do
+			if tool.group == key and not tool.hidden then first = first or tool.key end
+		end
+		key = groupLast[key] or first
+	end
+	if groupOf(key) then groupLast[groupOf(key)] = key end
 	selected = key
 	local page = pages[key]
 	if not page then
-		page = key == "general" and buildGeneralPage() or buildToolPage(DanTools.byKey[key])
+		page = key == "general" and buildGeneralPage() or key == PANEL_KEY and buildPanelPage() or key == "sounds" and buildSoundsPage()
+			or buildToolPage(DanTools.byKey[key])
 		pages[key] = page
 	end
 	scroll:SetScrollChild(page)
@@ -525,6 +616,7 @@ local function listButton(key, name, index)
 	b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	b.text:SetPoint("LEFT", 6, 0)
 	b.text:SetText(name)
+	if b.text:GetStringWidth() > 134 then b.text:SetFontObject("GameFontHighlightSmall") end
 	b:SetScript("OnClick", function() Options.Select(key) end)
 	listButtons[key] = b
 end
@@ -552,7 +644,15 @@ local function build()
 	close:SetPoint("TOPRIGHT", -2, -2)
 
 	listButton("general", "General", 1)
-	for i, tool in ipairs(DanTools.tools) do listButton(tool.key, tool.name, i + 1) end
+	listButton("sounds", "Sounds", 2)
+	local listed = 2
+	for _, tool in ipairs(DanTools.tools) do
+		local group = GROUPS[tool.group] and tool.group
+		if not tool.hidden and not (group and listButtons[group]) then
+			listed = listed + 1
+			listButton(group or tool.key, group and GROUPS[group] or tool.name, listed)
+		end
+	end
 	local divider = window:CreateTexture(nil, "ARTWORK")
 	divider:SetColorTexture(1, 1, 1, 0.12)
 	divider:SetWidth(1)

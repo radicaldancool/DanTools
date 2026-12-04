@@ -10,6 +10,7 @@ local tool = DanTools:AddTool({
 	key = "fsr",
 	name = "Five-Second Rule",
 	desc = "Countdown to mana regen",
+	group = "info", -- shares one settings page with the other info displays
 	display = { width = 70, lines = 1, pos = { "CENTER", "CENTER", 0, -330 }, hideIdle = true },
 	options = {
 		{ type = "header", label = "Show" },
