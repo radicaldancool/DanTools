@@ -49,6 +49,7 @@ local tool = DanTools:AddTool({
 		{ type = "header", label = "On friend" },
 		{ key = "hoverBar", label = "Use bar", type = "choice", choices = HOVER_CHOICES, default = "Off" },
 		{ key = "hoverShow", label = "Show on main bar", default = false, needs = "hoverBar" },
+		{ key = "hoverFrames", label = "Frames only", default = true, needs = "hoverBar" },
 	},
 })
 
@@ -83,9 +84,16 @@ pager:SetAttribute("_onstate-page", [[
 -- second): moves the main bar's keys onto the hover bar's buttons, or hands them back.
 local hover = CreateFrame("Frame", "DanToolsMouseoverHover", UIParent, "SecureHandlerStateTemplate")
 hover:SetAttribute("_onstate-hover", [[
+	self:SetAttribute("friend", newstate == "friend")
+	self:RunAttribute("apply")
+]])
+-- "Frames only": the unit frames tell this frame when the cursor comes onto one and leaves it, and
+-- a friend out in the world doesn't count.
+hover:SetAttribute("apply", [[
 	self:ClearBindings()
 	local prefix, page, pager = self:GetAttribute("bar"), self:GetAttribute("page"), self:GetFrameRef("pager")
-	local on = newstate == "friend" and prefix
+	local on = self:GetAttribute("friend") and prefix
+	if on and self:GetAttribute("frames") and not self:GetAttribute("onframe") then on = nil end
 	local show = on and page and self:GetAttribute("show")
 	if self:GetAttribute("shown") and not show then -- the main bar gets its own page back
 		self:SetAttribute("shown", nil)
@@ -116,6 +124,47 @@ hover:SetAttribute("_onstate-hover", [[
 ]])
 hover:SetFrameRef("pager", pager)
 local hoverSent -- the bar the secure frame was last given
+
+-- Every unit frame (the game's, Grid's, any addon's) is taught to tell the hover frame about the
+-- cursor. Frames made during a fight are picked up after it.
+local wrapped, scanQueued = {}, false
+local ENTER = [[ control:SetAttribute("onframe", self:GetName()); control:RunAttribute("apply") ]]
+local LEAVE = [[
+	if control:GetAttribute("onframe") == self:GetName() then
+		control:SetAttribute("onframe", nil)
+		control:RunAttribute("apply")
+	end
+]]
+
+local function isUnitFrame(frame)
+	if frame:IsForbidden() or not frame:IsProtected() or not frame:IsObjectType("Button") then return false end
+	local name = frame:GetName()
+	if not name or name:find("^NamePlate") then return false end
+	return frame:GetAttribute("unit") ~= nil
+end
+
+local function scanFrames()
+	scanQueued = false
+	if InCombatLockdown() or not tool.db.enabled or not tool.db.hoverFrames or not HOVER_BARS[tool.db.hoverBar] then return end
+	local frame = EnumerateFrames()
+	while frame do
+		if not wrapped[frame] then
+			local ok, yes = pcall(isUnitFrame, frame)
+			if ok and yes then
+				wrapped[frame] = true
+				SecureHandlerWrapScript(frame, "OnEnter", hover, ENTER)
+				SecureHandlerWrapScript(frame, "OnLeave", hover, LEAVE)
+			end
+		end
+		frame = EnumerateFrames(frame)
+	end
+end
+
+local function queueScan()
+	if scanQueued then return end
+	scanQueued = true
+	C_Timer.After(1, scanFrames)
+end
 
 local managed = {} -- the buttons that follow the cursor as the game ships them: the only ones touched
 local sent = {}    -- slot -> the answer the secure frame was last given
@@ -169,12 +218,13 @@ local function apply()
 		end
 	end
 	local bar = tool.db.enabled and HOVER_BARS[tool.db.hoverBar] or nil
-	local hoverNow = tostring(bar) .. tostring(tool.db.hoverShow)
+	local hoverNow = tostring(bar) .. tostring(tool.db.hoverShow) .. tostring(tool.db.hoverFrames)
 	if hoverNow ~= hoverSent then
 		hoverSent = hoverNow
 		hover:SetAttribute("bar", bar)
 		hover:SetAttribute("page", bar and HOVER_PAGES[bar])
 		hover:SetAttribute("show", tool.db.hoverShow)
+		hover:SetAttribute("frames", tool.db.hoverFrames)
 		hover:SetAttribute("state-hover", "none") -- undoes the old setup; the next look at the cursor makes the new
 	end
 	for _, button in ipairs(managed) do
@@ -223,8 +273,9 @@ events:SetScript("OnEvent", function()
 	if not tool.db then return end
 	if tool.db.enabled then setup() end
 	refresh()
+	queueScan()
 end)
-for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "ACTIONBAR_SLOT_CHANGED",
+for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "GROUP_ROSTER_UPDATE", "ACTIONBAR_SLOT_CHANGED",
 	"ACTIONBAR_PAGE_CHANGED", "UPDATE_BONUS_ACTIONBAR", "UPDATE_SHAPESHIFT_FORM", "UPDATE_VEHICLE_ACTIONBAR",
 	"UPDATE_OVERRIDE_ACTIONBAR", "SPELLS_CHANGED", "UPDATE_MACROS" }) do
 	pcall(events.RegisterEvent, events, event) -- not every version of the game has every one
@@ -273,11 +324,13 @@ end
 function tool:OnOption(key, value)
 	if key == "hoverBar" then showBar(HOVER_BARS[value]) end
 	refresh()
+	queueScan()
 end
 
 function tool:OnEnable()
 	setup()
 	refresh()
+	queueScan()
 end
 
 function tool:OnDisable()

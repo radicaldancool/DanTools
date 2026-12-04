@@ -82,6 +82,11 @@ local function note(unit)
 		time = GetTime(),
 	}
 	seen[name] = info
+	if entry then -- where and when they were last around
+		local zone, sub = plain(GetZoneText()), plain(GetSubZoneText())
+		entry.last = { zone = zone, subzone = sub ~= "" and sub or nil, time = time(), level = info.level }
+		entry.guild = info.guild or entry.guild
+	end
 	if entry and not entry.confirmed then
 		entry.confirmed = true
 		entry.class, entry.race = info.class, info.race
@@ -244,14 +249,25 @@ local function onDeath(death, retried)
 	end
 end
 
+-- "Booty Bay, Dec 03 14:20"
+local function seenLine(last)
+	return ("%s, %s"):format(last.subzone or last.zone or "?", date("%b %d %H:%M", last.time))
+end
+
 local function addTooltip(tooltip)
 	if not tool.db.enabled or not tooltip.GetUnit then return end
 	local _, unit = tooltip:GetUnit()
 	unit = plain(unit)
 	if not unit or not isEnemyPlayer(unit) then return end
 	local name = DanTools.FullName(unit)
+	local wins = name and db.wins and db.wins[name]
+	if wins then
+		tooltip:AddLine(("Killed %d time%s"):format(wins, wins == 1 and "" or "s"), 0.3, 1, 0.3)
+		tooltip:Show()
+	end
 	local entry = name and db.killers[name]
 	if not entry then return end
+	if entry.note then tooltip:AddLine(entry.note, 1, 0.82, 0, true) end
 	local deaths, me = entry.deaths, UnitName("player")
 	if #deaths == 0 then -- added by hand
 		tooltip:AddLine("Grudge", 1, 0, 1)
@@ -284,6 +300,14 @@ local function newRow(i)
 		db.killers[row.name] = nil
 		refreshWindow()
 	end)
+	local noteButton = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+	noteButton:SetSize(64, 20)
+	noteButton:SetPoint("TOPRIGHT", -4, -48)
+	noteButton:SetText("Note")
+	noteButton:SetScript("OnClick", function()
+		local entry = db.killers[row.name]
+		if entry then StaticPopup_Show("DANTOOLS_GRUDGE_NOTE", row.name, nil, row.name) end
+	end)
 	row.pin = CreateFrame("Button", nil, row, "UIPanelButtonTemplate") -- keeps them on the Enemy Alert list
 	row.pin:SetSize(64, 20)
 	row.pin:SetPoint("TOPRIGHT", -4, -26)
@@ -315,16 +339,21 @@ function refreshWindow()
 	for i, name in ipairs(names) do
 		local row = window.rows[i] or newRow(i)
 		local e = db.killers[name]
-		local lines = { ("|cffff66ff%s|r  |cffaaaaaa%s|r  %d kill%s"):format(name,
+		local wins = db.wins and db.wins[name]
+		local lines = { ("|cffff66ff%s|r  |cffaaaaaa%s%s|r  %d kill%s%s"):format(name,
 			e.class and ((e.race or "") .. " " .. e.class:lower()) or "unseen",
-			#e.deaths, #e.deaths == 1 and "" or "s") }
+			e.guild and (" <" .. e.guild .. ">") or "",
+			#e.deaths, #e.deaths == 1 and "" or "s",
+			wins and ("  |cff4dff4dyou " .. wins .. "|r") or "") }
+		if e.note then lines[#lines + 1] = "    |cffffd100" .. e.note .. "|r" end
+		if e.last then lines[#lines + 1] = "    |cffaaaaaaSeen " .. seenLine(e.last) .. "|r" end
 		for j = #e.deaths, math.max(1, #e.deaths - SHOWN_DEATHS + 1), -1 do
 			lines[#lines + 1] = "    " .. deathLine(e.deaths[j], me)
 		end
 		row.name = name
 		row.text:SetText(table.concat(lines, "\n"))
 		row.pin:SetText(DanTools.EnemyPinned and DanTools.EnemyPinned(name) and "Unpin" or "Pin")
-		row:SetHeight(math.max(row.text:GetStringHeight() + 12, 52))
+		row:SetHeight(math.max(row.text:GetStringHeight() + 12, 74))
 		row:ClearAllPoints()
 		row:SetPoint("TOPLEFT", window.content, "TOPLEFT", 0, -y)
 		row:Show()
@@ -377,6 +406,49 @@ end
 
 tool.buttons = { { text = "Open list", onClick = toggleWindow } }
 
+local function setNote(name, text)
+	local entry = db.killers[name]
+	if not entry then return end
+	text = text and text:match("^%s*(.-)%s*$")
+	entry.note = text ~= "" and text or nil
+	refreshWindow()
+end
+
+StaticPopupDialogs["DANTOOLS_GRUDGE_NOTE"] = {
+	text = "%s", button1 = ACCEPT, button2 = CANCEL, hasEditBox = true, maxLetters = 80,
+	timeout = 0, whileDead = true, hideOnEscape = true,
+	OnShow = function(self, name)
+		local box = self.editBox or self.EditBox or (self.GetEditBox and self:GetEditBox())
+		local entry = db.killers[name]
+		if box then box:SetText(entry and entry.note or ""); box:SetFocus() end
+	end,
+	OnAccept = function(self, name)
+		local box = self.editBox or self.EditBox or (self.GetEditBox and self:GetEditBox())
+		if box then setNote(name, box:GetText()) end
+	end,
+	EditBoxOnEnterPressed = function(self, name)
+		setNote(name, self:GetText())
+		self:GetParent():Hide()
+	end,
+	EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
+}
+
+-- Your kills: the honor line in chat names who died. Built from the game's own wording.
+local honorPattern
+local function onHonor(text)
+	text = plain(text)
+	if type(text) ~= "string" or type(COMBATLOG_HONORGAIN) ~= "string" then return end
+	if not honorPattern then
+		honorPattern = "^" .. COMBATLOG_HONORGAIN:gsub("[%(%)%.%+%-%*%?%[%]%^%$]", "%%%0")
+			:gsub("%%%d?%$?s", "(.-)"):gsub("%%%d?%$?d", "%%d+")
+	end
+	local name = text:match(honorPattern)
+	if not name or name == "" then return end
+	db.wins = db.wins or {}
+	db.wins[name] = (db.wins[name] or 0) + 1
+	refreshWindow()
+end
+
 ---------------------------------------------------------------------------------------------------
 
 local events = CreateFrame("Frame")
@@ -391,6 +463,8 @@ events:SetScript("OnEvent", function(_, event, unit)
 		note("target")
 	elseif event == "UPDATE_MOUSEOVER_UNIT" then
 		note("mouseover")
+	elseif event == "CHAT_MSG_COMBAT_HONOR_GAIN" then
+		onHonor(unit)
 	elseif event == "PLAYER_DEAD" then
 		-- whoever is still standing around you counts as seen; where you died is taken now, before you release
 		for _, plate in ipairs(C_NamePlate.GetNamePlates()) do
@@ -424,8 +498,9 @@ function tool:OnLoad()
 end
 
 function tool:OnEnable()
-	for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "PLAYER_DEAD" }) do
-		events:RegisterEvent(e)
+	for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "PLAYER_DEAD",
+		"CHAT_MSG_COMBAT_HONOR_GAIN" }) do
+		pcall(events.RegisterEvent, events, e)
 	end
 	colorAllPlates()
 end
@@ -454,6 +529,16 @@ SlashCmdList.GRUDGE = function(msg)
 				local now = DanTools.EnemyPin(name, entry.class)
 				print(("|cffff00ffGrudge:|r %s %s."):format(now and "pinned" or "unpinned", name))
 				refreshWindow()
+				return
+			end
+		end
+		print("|cffff00ffGrudge:|r not on the list.")
+	elseif cmd == "note" then -- "/grudge note Name text"; no text clears it
+		local rest = msg:match("^%s*%S+%s+(.-)%s*$") or ""
+		for name in pairs(db.killers) do
+			if rest:lower():sub(1, #name) == name:lower() then
+				setNote(name, rest:sub(#name + 1))
+				print("|cffff00ffGrudge:|r noted " .. name .. ".")
 				return
 			end
 		end

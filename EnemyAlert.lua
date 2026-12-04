@@ -35,7 +35,10 @@ local tool = DanTools:AddTool({
 		{ key = "ownSound", label = "Custom sound", default = true, needs = "sound" }, -- Sounds/EnemyAlert.ogg in place of the ping
 		{ key = "cooldown", label = "Cooldown (s)", type = "number", default = 2, min = 0, max = 60, step = 1, needs = "sound" },
 		{ key = "muteTowns", label = "Mute neutral towns", default = true, needs = "sound" },
+		{ type = "header", label = "Grudge" },
+		{ key = "warn", label = "Screen warning", default = true },
 		{ type = "header", label = "List" },
+		{ key = "announce", label = "Announce to", type = "choice", choices = { "Party", "Raid", "Guild", "Say" }, default = "Party" },
 		{ key = "grudgeOnly", label = "Grudge only", default = false },
 		{ key = "click", label = "Click to target", default = true },
 		{ key = "stay", label = "Stay (s)", type = "number", default = 60, min = 10, max = 600, step = 10 },
@@ -315,10 +318,40 @@ function DanTools.EnemyPin(name, class)
 	return pinned[name] ~= nil
 end
 
-tool.buttons = { { text = "Clear pins", onClick = function()
-	wipe(pins())
-	dropUnpinned()
-end } }
+-- Ignored players: name -> true, kept between sessions. They never get listed.
+local function ignored()
+	local account = DanTools.account
+	if not account then return {} end
+	account.ignored = account.ignored or {}
+	return account.ignored
+end
+
+local function ignore(name)
+	ignored()[name] = true
+	pins()[name] = nil
+	for i = #entries, 1, -1 do
+		if entries[i].name == name then table.remove(entries, i) end
+	end
+end
+
+-- "Name, 34 Rogue, Booty Bay" to the chat picked under "Announce to".
+local CHANNELS = { Party = "PARTY", Raid = "RAID", Guild = "GUILD", Say = "SAY" }
+local function announce(entry)
+	local where = plain(GetSubZoneText())
+	if type(where) ~= "string" or where == "" then where = plain(GetZoneText()) or "" end
+	local level = entry.level and entry.level > 0 and tostring(entry.level) or "??"
+	local text = ("%s, %s %s, %s"):format(entry.name, level, entry.className or "", where)
+	local send = C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
+	if send then pcall(send, text, CHANNELS[tool.db.announce] or "PARTY") end
+end
+
+tool.buttons = {
+	{ text = "Clear pins", onClick = function()
+		wipe(pins())
+		dropUnpinned()
+	end },
+	{ text = "Clear ignores", onClick = function() wipe(ignored()) end },
+}
 
 -- Right-clicking a row: a small menu at the cursor to pin that player, and to add them to the Grudge
 -- list or take them off. It goes away by itself if left alone.
@@ -328,10 +361,11 @@ function openMenu(entry)
 		menu = CreateFrame("Frame", nil, UIParent)
 		menu:SetFrameStrata("DIALOG")
 		menu:SetSize(130, 48)
+		menu.items = {}
 		local function item(row, onClick)
 			local b = CreateFrame("Button", nil, menu, "UIPanelButtonTemplate")
 			b:SetSize(130, 24)
-			b:SetPoint("TOPLEFT", 0, -(row - 1) * 24)
+			menu.items[row] = b
 			b:SetScript("OnClick", function()
 				menu:Hide()
 				onClick(menu.entry)
@@ -347,6 +381,10 @@ function openMenu(entry)
 				end
 			end
 		end)
+		menu.announce = item(3, announce)
+		menu.announce:SetText("Announce")
+		menu.ignore = item(4, function(picked) ignore(picked.name) end)
+		menu.ignore:SetText("Ignore")
 		menu:SetScript("OnUpdate", function(self, dt)
 			self.away = self:IsMouseOver() and 0 or self.away + dt
 			if self.away > 2.5 then self:Hide() end
@@ -358,6 +396,16 @@ function openMenu(entry)
 	local grudgeOn = grudgeTool and grudgeTool.db.enabled and DanTools.GrudgeToggle and true or false
 	menu.grudge:SetShown(grudgeOn)
 	if grudgeOn then menu.grudge:SetText(DanTools.GrudgeEntry(entry.name) and "Remove grudge" or "Add grudge") end
+	menu.announce:SetShown(not entry.unseen)
+	local at = 0
+	for _, b in ipairs(menu.items) do
+		if b:IsShown() then
+			b:ClearAllPoints()
+			b:SetPoint("TOPLEFT", 0, -at * 24)
+			at = at + 1
+		end
+	end
+	menu:SetHeight(at * 24)
 	local x, y = GetCursorPosition()
 	local scale = UIParent:GetEffectiveScale()
 	menu:ClearAllPoints()
@@ -368,7 +416,7 @@ end
 local function note(unit)
 	if not plain(UnitExists(unit)) or not isEnemyPlayer(unit) then return end
 	local name, first = DanTools.FullName(unit)
-	if not name then return end
+	if not name or ignored()[name] then return end
 	local at
 	for i, e in ipairs(entries) do
 		if e.name == name then at = i end
@@ -393,6 +441,7 @@ local function note(unit)
 	end
 	local _, class = UnitClass(unit)
 	entry.class, entry.grudge = plain(class), grudge and true or false
+	entry.level, entry.className = plain(UnitLevel(unit)), plain((UnitClass(unit)))
 	entry.text, entry.seenAt, entry.unseen = describe(unit, name, entry.class), now, nil
 	if pin then pin.class, pin.text = entry.class, entry.text end
 	if #entries > KEEP then -- full: whoever was seen longest ago goes, pinned players aside
@@ -405,6 +454,9 @@ local function note(unit)
 	if arrived and (not alerted[name] or now - alerted[name] > REALERT) then
 		alerted[name] = now
 		if tool.db.sound then alertSound(grudge, now) end
+		if grudge and tool.db.warn and RaidNotice_AddMessage and RaidWarningFrame then
+			RaidNotice_AddMessage(RaidWarningFrame, name, ChatTypeInfo["RAID_WARNING"])
+		end
 	end
 	redraw()
 end
