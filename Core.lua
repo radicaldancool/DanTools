@@ -225,6 +225,12 @@ local function createDisplay(tool)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		GameTooltip:AddLine(tool.name)
 		tool:OnTooltip(GameTooltip)
+		for _, b in ipairs(tool.bindings or {}) do
+			local combo = DanTools:Binding(tool, b.key)
+			if combo then
+				GameTooltip:AddDoubleLine(b.label, DanTools.ComboText(combo), 0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
+			end
+		end
 		GameTooltip:Show()
 	end)
 	frame:SetScript("OnLeave", function() GameTooltip:Hide() end)

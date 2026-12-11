@@ -220,9 +220,31 @@ local function printReport(title, report)
 	if report.error then print("  error: " .. report.error) end
 end
 
+-- Dungeons and raids have no enemy players, so a name from one that was never seen on a player is a mob.
+-- The names cover deaths saved before the game was asked where you were.
+local DUNGEONS = {}
+for _, zone in ipairs({ "Ragefire Chasm", "Wailing Caverns", "The Deadmines", "Shadowfang Keep", "Blackfathom Deeps",
+	"The Stockade", "Gnomeregan", "Razorfen Kraul", "Scarlet Monastery", "Razorfen Downs", "Uldaman", "Zul'Farrak",
+	"Maraudon", "Sunken Temple", "The Temple of Atal'Hakkar", "Blackrock Depths", "Blackrock Spire", "Dire Maul",
+	"Scholomance", "Stratholme", "Molten Core", "Onyxia's Lair", "Blackwing Lair", "Zul'Gurub", "Ruins of Ahn'Qiraj",
+	"Ahn'Qiraj", "Temple of Ahn'Qiraj", "Naxxramas" }) do
+	DUNGEONS[zone] = true
+end
+
+local function inDungeon()
+	local inside, kind = IsInInstance()
+	kind = plain(kind)
+	return plain(inside) and (kind == "party" or kind == "raid" or kind == "scenario") or false
+end
+
+local function fromDungeon(death)
+	return death.dungeon or DUNGEONS[death.zone] or false
+end
+
 local function deathHere()
 	local zone, subzone = GetRealZoneText(), GetSubZoneText()
 	return {
+		dungeon = inDungeon() or nil,
 		myLevel = UnitLevel("player"), char = UnitName("player"), time = time(),
 		zone = zone, subzone = subzone ~= "" and subzone ~= zone and subzone or nil,
 	}
@@ -238,10 +260,11 @@ local function onDeath(death, retried)
 	local ok, who, spell, confirmed = pcall(findKiller)
 	if not ok then report.error = tostring(who) end
 	db.lastDeath = report
-	if ok and who then
+	if ok and who and (confirmed or not fromDungeon(death)) then
 		record(who, spell, death, confirmed)
 		return
 	end
+	if fromDungeon(death) then return end
 	for _, info in pairs(seen) do
 		if GetTime() - info.time < 60 then -- an enemy player was around, so this may have been a gank
 			print("|cffff00ffGrudge:|r killer unknown.")
@@ -488,6 +511,14 @@ function tool:OnLoad()
 		end
 		db.lastDeath = db.lastDeath or old.lastDeath
 	end)
+	-- mobs that got on the list from dungeon deaths: never seen as a player, and only ever killed you in dungeons
+	for name, entry in pairs(db.killers) do
+		local mob = not entry.confirmed and not entry.class and #(entry.deaths or {}) > 0
+		for _, d in ipairs(entry.deaths or {}) do
+			if not fromDungeon(d) then mob = false end
+		end
+		if mob then db.killers[name] = nil end
+	end
 	if CompactUnitFrame_UpdateHealthColor then
 		hooksecurefunc("CompactUnitFrame_UpdateHealthColor", colorPlate)
 	end

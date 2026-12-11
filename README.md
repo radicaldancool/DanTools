@@ -18,8 +18,11 @@ on-screen display can be dragged, locked and restyled (font, size, background, b
 | Item Level | Item level on gear in your bags and on the character screen. |
 | Quest Sound | Plays a clip when you accept a quest. |
 | Quest Item | Shows which quest an item is for on its tooltip. |
+| Quest Log | Compact quest list on the map: smaller zone headers, tighter rows, current zone on top. |
+| Quest Colors | Tints chosen Questie map icons. Cloth donation quests show green. Needs Questie. |
 | Mouseover Cast | Picks which action bar spells follow your cursor: heals, attacks, both or neither. Starts off. |
 | Click Cast | Adds a spellbook button for the game's click casting, and can keep its spells on the highest rank you know. |
+| Bar Ranks | Spots spells on your action bars that you know a higher rank of and offers to update them. Untick or ignore the ones you want kept low. |
 
 ## Install
 
