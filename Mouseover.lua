@@ -2,22 +2,22 @@
 -- cursor: a heal at a friend there, an attack at an enemy there. This chooses which of the two it
 -- does. A spell that doesn't follow the cursor goes to your target, as it would with the setting off.
 --
--- The game asks each action button, as it's pressed, whether it follows the cursor (the button's
--- "checkmouseovercast" attribute). This turns that on or off per button to suit what's on it.
--- Addons can't touch the buttons during combat, so the answer for each of the 180 action slots is
--- worked out beforehand and handed to a secure frame. When the main bar changes page mid-fight (a
--- druid form, a stance, stealth), that frame resets the bar's 12 buttons from those answers.
+-- The game's own action buttons are never changed: since 1.60.1 the game throws errors inside dungeons
+-- when an addon has changed one. Instead there are hidden buttons of this tool's own that press an
+-- action slot without following the cursor, and the key of every slot that shouldn't follow it is
+-- pointed at one of those. Every other key presses the game's button as always.
+-- Addons can't move keys during combat, so the answer for each of the 180 action slots is worked out
+-- beforehand and handed to a secure frame. When the main bar changes page mid-fight (a druid form, a
+-- stance, stealth), that frame moves the bar's 12 keys to suit the new page.
 -- Something dragged onto a bar mid-fight is only picked up once the fight is over.
+-- A click with the mouse on a game button isn't changed.
 -- A spell that works on friends and enemies alike (a dispel, say) follows the cursor to both if
 -- either box is ticked: a button can't be told who is under the cursor.
 
 local _, DanTools = ...
 local plain = DanTools.plain
 
-local SWITCH = "checkmouseovercast"
 local PER_BAR, SLOTS = 12, 180
-local BARS = { "ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton", "MultiBarRightButton",
-	"MultiBarLeftButton", "MultiBar5Button", "MultiBar6Button", "MultiBar7Button" }
 -- changes whenever the main bar's page might have: a bar picked, or a form, stance or stealth
 local PAGE_CHANGES = "[bar:2] 2; [bar:3] 3; [bar:4] 4; [bar:5] 5; [bar:6] 6; [bonusbar:1] 7; [bonusbar:2] 8; "
 	.. "[bonusbar:3] 9; [bonusbar:4] 10; [bonusbar:5] 11; [bonusbar:6] 12; 1"
@@ -33,9 +33,15 @@ local HOVER_BARS = { ["Bar 2"] = "MultiBarBottomLeftButton", ["Bar 3"] = "MultiB
 	["Bottom Left"] = "MultiBarBottomLeftButton", ["Bottom Right"] = "MultiBarBottomRightButton",
 	["Right"] = "MultiBarRightButton", ["Left"] = "MultiBarLeftButton" }
 local FLASH_FOR = 4
--- the action page each of those bars shows, for putting it on the main bar
+-- the action page each of those bars shows
 local HOVER_PAGES = { MultiBarBottomLeftButton = 6, MultiBarBottomRightButton = 5, MultiBarRightButton = 3,
 	MultiBarLeftButton = 4, MultiBar5Button = 13, MultiBar6Button = 14, MultiBar7Button = 15 }
+-- and the name its keys go by in the game's key bindings
+local BAR_KEYS = { MultiBarBottomLeftButton = "MULTIACTIONBAR1BUTTON", MultiBarBottomRightButton = "MULTIACTIONBAR2BUTTON",
+	MultiBarRightButton = "MULTIACTIONBAR3BUTTON", MultiBarLeftButton = "MULTIACTIONBAR4BUTTON",
+	MultiBar5Button = "MULTIACTIONBAR5BUTTON", MultiBar6Button = "MULTIACTIONBAR6BUTTON",
+	MultiBar7Button = "MULTIACTIONBAR7BUTTON" }
+local OWN_MAIN, OWN_SLOT = "DanToolsMouseoverMain", "DanToolsMouseoverSlot" -- this tool's hidden buttons
 
 local tool = DanTools:AddTool({
 	key = "mouseover",
@@ -48,14 +54,13 @@ local tool = DanTools:AddTool({
 		{ key = "harm", label = "Attacks", default = false },
 		{ type = "header", label = "On friend" },
 		{ key = "hoverBar", label = "Use bar", type = "choice", choices = HOVER_CHOICES, default = "Off" },
-		{ key = "hoverShow", label = "Show on main bar", default = false, needs = "hoverBar" },
 		{ key = "hoverFrames", label = "Frames only", default = true, needs = "hoverBar" },
 	},
 })
 
 local pager = CreateFrame("Frame", "DanToolsMouseoverPager", UIParent, "SecureHandlerStateTemplate")
 -- Run by the game, fights included, when the main bar's page might have changed. Works the page out
--- the way the game's own bar does, then sets the 12 buttons from the answers for that page's slots.
+-- the way the game's own bar does, then moves the keys.
 pager:SetAttribute("_onstate-page", [[
 	local page
 	if HasVehicleActionBar() then
@@ -71,11 +76,22 @@ pager:SetAttribute("_onstate-page", [[
 	end
 	if not page then return end
 	self:SetAttribute("page", page)
-	if self:GetAttribute("hovering") then return end -- the hover bar is on the buttons just now
+	self:RunAttribute("bind")
+]])
+-- Points the main bar's key at this tool's own button for each slot of the page that doesn't follow
+-- the cursor. While the hover bar has the keys, they are left to it.
+pager:SetAttribute("bind", [[
+	self:ClearBindings()
+	local page = self:GetAttribute("page")
+	if not page or self:GetAttribute("hovering") then return end
 	for i = 1, 12 do
-		local button = self:GetFrameRef("b" .. i)
-		if button then
-			button:SetAttribute("checkmouseovercast", self:GetAttribute("ok" .. (i + (page - 1) * 12)) ~= false)
+		local slot = i + (page - 1) * 12
+		local own = self:GetFrameRef("m" .. i)
+		if own and self:GetAttribute("ok" .. slot) == false then
+			own:SetAttribute("action", slot)
+			local first, second = GetBindingKey("ACTIONBUTTON" .. i)
+			if first then self:SetBindingClick(true, first, "DanToolsMouseoverMain" .. i, "LeftButton") end
+			if second then self:SetBindingClick(true, second, "DanToolsMouseoverMain" .. i, "LeftButton") end
 		end
 	end
 ]])
@@ -92,38 +108,23 @@ hover:SetAttribute("_onstate-hover", [[
 hover:SetAttribute("apply", [[
 	self:ClearBindings()
 	local prefix, page, pager = self:GetAttribute("bar"), self:GetAttribute("page"), self:GetFrameRef("pager")
-	local on = self:GetAttribute("friend") and prefix
+	local on = self:GetAttribute("friend") and prefix and page
 	if on and self:GetAttribute("frames") and not self:GetAttribute("onframe") then on = nil end
-	local show = on and page and self:GetAttribute("show")
-	if self:GetAttribute("shown") and not show then -- the main bar gets its own page back
-		self:SetAttribute("shown", nil)
-		for i = 1, 12 do
-			local button = self:GetFrameRef("b" .. i)
-			if button then button:SetAttribute("actionpage", nil) end
-		end
-		pager:SetAttribute("hovering", nil)
-		pager:RunAttribute("_onstate-page")
-	end
-	if show then -- "Show on main bar": the main bar's buttons turn to the hover bar's page
-		self:SetAttribute("shown", true)
-		pager:SetAttribute("hovering", true)
-		for i = 1, 12 do
-			local button = self:GetFrameRef("b" .. i)
-			if button then
-				button:SetAttribute("checkmouseovercast", pager:GetAttribute("ok" .. (i + (page - 1) * 12)) ~= false)
-				button:SetAttribute("actionpage", page)
-			end
-		end
-	elseif on then -- else the main bar's keys press the hover bar's buttons where they are
-		for i = 1, 12 do
-			local first, second = GetBindingKey("ACTIONBUTTON" .. i)
-			if first then self:SetBindingClick(true, first, prefix .. i, "LeftButton") end
-			if second then self:SetBindingClick(true, second, prefix .. i, "LeftButton") end
-		end
+	pager:SetAttribute("hovering", on and true or nil)
+	pager:RunAttribute("bind")
+	if not on then return end
+	for i = 1, 12 do -- the main bar's keys press the hover bar's buttons, or this tool's own for a slot that doesn't follow the cursor
+		local slot = i + (page - 1) * 12
+		local name = prefix .. i
+		if pager:GetAttribute("ok" .. slot) == false then name = "DanToolsMouseoverSlot" .. slot end
+		local first, second = GetBindingKey("ACTIONBUTTON" .. i)
+		if first then self:SetBindingClick(true, first, name, "LeftButton") end
+		if second then self:SetBindingClick(true, second, name, "LeftButton") end
 	end
 ]])
 hover:SetFrameRef("pager", pager)
 local hoverSent -- the bar the secure frame was last given
+local others = CreateFrame("Frame", "DanToolsMouseoverKeys", UIParent) -- holds the other bars' moved keys
 
 -- Every unit frame (the game's, Grid's, any addon's) is taught to tell the hover frame about the
 -- cursor. Frames made during a fight are picked up after it.
@@ -166,7 +167,6 @@ local function queueScan()
 	C_Timer.After(1, scanFrames)
 end
 
-local managed = {} -- the buttons that follow the cursor as the game ships them: the only ones touched
 local sent = {}    -- slot -> the answer the secure frame was last given
 local ready, queued
 
@@ -206,7 +206,7 @@ local function slotOf(button)
 	if type(slot) == "number" and slot > 0 then return slot end
 end
 
--- Brings the secure frame's answers, and every button, in line with what's on the bars now.
+-- Brings the secure frame's answers, and the moved keys, in line with what's on the bars now.
 local function apply()
 	queued = false
 	if not ready or InCombatLockdown() then return end -- the end of the fight comes back to it
@@ -218,25 +218,29 @@ local function apply()
 		end
 	end
 	local bar = tool.db.enabled and HOVER_BARS[tool.db.hoverBar] or nil
-	local hoverNow = tostring(bar) .. tostring(tool.db.hoverShow) .. tostring(tool.db.hoverFrames)
+	local hoverNow = tostring(bar) .. tostring(tool.db.hoverFrames)
 	if hoverNow ~= hoverSent then
 		hoverSent = hoverNow
 		hover:SetAttribute("bar", bar)
 		hover:SetAttribute("page", bar and HOVER_PAGES[bar])
-		hover:SetAttribute("show", tool.db.hoverShow)
 		hover:SetAttribute("frames", tool.db.hoverFrames)
-		hover:SetAttribute("state-hover", "none") -- undoes the old setup; the next look at the cursor makes the new
 	end
-	for _, button in ipairs(managed) do
-		local slot = slotOf(button)
-		local ok = not slot or sent[slot] ~= false
-		if (button:GetAttribute(SWITCH) and true or false) ~= ok then button:SetAttribute(SWITCH, ok) end
+	-- the other bars never change page, so their keys are moved here
+	ClearOverrideBindings(others)
+	for prefix, page in pairs(HOVER_PAGES) do
+		for i = 1, PER_BAR do
+			local slot = i + (page - 1) * PER_BAR
+			local button = _G[prefix .. i]
+			if sent[slot] == false and button and button:IsVisible() then -- a hidden bar's keys do nothing, and stay that way
+				local first, second = GetBindingKey(BAR_KEYS[prefix] .. i)
+				if first then SetOverrideBindingClick(others, true, first, OWN_SLOT .. slot, "LeftButton") end
+				if second then SetOverrideBindingClick(others, true, second, OWN_SLOT .. slot, "LeftButton") end
+			end
+		end
 	end
-	-- a check on the secure frame's page, kept in the saved file in case this ever misbehaves
-	local page, slot = pager:GetAttribute("page"), ActionButton1 and slotOf(ActionButton1)
-	if page and slot and not hover:GetAttribute("shown") and slot ~= (page - 1) * PER_BAR + 1 then
-		DanTools.account.mouseover.mismatch = ("page %s, slot %d"):format(tostring(page), slot)
-	end
+	-- the main bar's keys, and the hover bar's if a friend is under the cursor right now
+	pager:Execute([[ self:RunAttribute("bind") ]])
+	hover:Execute([[ self:RunAttribute("apply") ]])
 end
 
 local function refresh()
@@ -245,27 +249,32 @@ local function refresh()
 	C_Timer.After(0.1, apply) -- once the game has finished updating its bars
 end
 
--- Finds the buttons and starts following the main bar's page. Waits out a fight.
+local function ownButton(name, slot)
+	local button = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
+	button:RegisterForClicks("AnyUp", "AnyDown") -- the game's setting picks which of the two casts
+	button:SetAttribute("type", "action")
+	button:SetAttribute("checkselfcast", true)
+	button:SetAttribute("checkfocuscast", true)
+	if slot then button:SetAttribute("action", slot) end
+	return button
+end
+
+-- Makes the hidden buttons and starts following the main bar's page. Waits out a fight.
 local function setup()
 	if ready or InCombatLockdown() then return end
-	for _, prefix in ipairs(BARS) do
+	for i = 1, PER_BAR do
+		pager:SetFrameRef("m" .. i, ownButton(OWN_MAIN .. i))
+	end
+	for _, page in pairs(HOVER_PAGES) do
 		for i = 1, PER_BAR do
-			local button = _G[prefix .. i]
-			if button and button.GetAttribute and button:GetAttribute(SWITCH) then
-				managed[#managed + 1] = button
-				if prefix == "ActionButton" then
-					pager:SetFrameRef("b" .. i, button)
-					hover:SetFrameRef("b" .. i, button)
-				end
-			end
+			local slot = i + (page - 1) * PER_BAR
+			ownButton(OWN_SLOT .. slot, slot)
 		end
 	end
 	ready = true
-	DanTools.account.mouseover = { buttons = #managed }
 	apply() -- the answers first, so the secure frame finds them there on its first run
 	RegisterStateDriver(pager, "page", PAGE_CHANGES)
 	RegisterStateDriver(hover, "hover", "[@mouseover,help] friend; none")
-	if #managed == 0 then print("|cffffd100DanTools|r Mouseover Cast: no buttons") end
 end
 
 local events = CreateFrame("Frame")
@@ -277,20 +286,20 @@ events:SetScript("OnEvent", function()
 end)
 for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "GROUP_ROSTER_UPDATE", "ACTIONBAR_SLOT_CHANGED",
 	"ACTIONBAR_PAGE_CHANGED", "UPDATE_BONUS_ACTIONBAR", "UPDATE_SHAPESHIFT_FORM", "UPDATE_VEHICLE_ACTIONBAR",
-	"UPDATE_OVERRIDE_ACTIONBAR", "SPELLS_CHANGED", "UPDATE_MACROS" }) do
+	"UPDATE_OVERRIDE_ACTIONBAR", "SPELLS_CHANGED", "UPDATE_MACROS", "UPDATE_BINDINGS" }) do
 	pcall(events.RegisterEvent, events, event) -- not every version of the game has every one
 end
 
--- "/dantools mouseover": whether the game's own setting is on, how many buttons this runs, and how
--- many of those don't follow the cursor right now.
+-- "/dantools mouseover": whether the game's own setting is on, and how many action slots don't follow
+-- the cursor right now.
 function DanTools:PrintMouseover()
 	local getCVar = C_CVar and C_CVar.GetCVar or GetCVar
 	local off = 0
-	for _, button in ipairs(managed) do
-		if not button:GetAttribute(SWITCH) then off = off + 1 end
+	for slot = 1, SLOTS do
+		if sent[slot] == false then off = off + 1 end
 	end
-	print(("|cffffd100DanTools|r mouseover: %s, game setting %s, %d buttons, %d off"):format(
-		tool.db.enabled and "on" or "off", tostring(call(getCVar, "enableMouseoverCast")), #managed, off))
+	print(("|cffffd100DanTools|r mouseover: %s, game setting %s, %d slots off"):format(
+		tool.db.enabled and "on" or "off", tostring(call(getCVar, "enableMouseoverCast")), off))
 end
 
 -- Lights up the buttons of the hover bar just picked, so you can see which bar that is.

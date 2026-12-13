@@ -20,6 +20,7 @@ on-screen display can be dragged, locked and restyled (font, size, background, b
 | Quest Item | Shows which quest an item is for on its tooltip. |
 | Quest Log | Compact quest list on the map: smaller zone headers, tighter rows, current zone on top. |
 | Quest Colors | Tints chosen Questie map icons. Cloth donation quests show green. Needs Questie. |
+| Zone Arrows | Green arrows on the world map at zone entrances, learned as you walk between zones. Covers the new zones Leatrix Maps has none for. Shift-right-click an arrow to remove it. |
 | Mouseover Cast | Picks which action bar spells follow your cursor: heals, attacks, both or neither. Starts off. |
 | Click Cast | Adds a spellbook button for the game's click casting, and can keep its spells on the highest rank you know. |
 | Bar Ranks | Spots spells on your action bars that you know a higher rank of and offers to update them. Untick or ignore the ones you want kept low. |
@@ -45,7 +46,7 @@ replace the `.ogg` files in the `Sounds` folder and restart the game.
 - `/dantools` opens the settings window. The minimap button does the same.
 - `/grudge` opens the Grudge list.
 - `/dantools mana` prints what the mana watcher last saw (for the Five-Second Rule).
-- `/dantools mouseover` prints how many buttons Mouseover Cast runs and how many it has switched off.
+- `/dantools mouseover` prints whether Mouseover Cast is on and how many action slots it keeps off the cursor.
 
 ## Releasing
 
