@@ -75,6 +75,15 @@ function DanTools.Backdrop(frame, look)
 	if look.border then frame:SetBackdropBorderColor(edge[1], edge[2], edge[3], edge[4] or 1) end
 end
 
+-- Time spent in the handlers that run as the map opens, for "/dantools perf".
+DanTools.perf = {}
+function DanTools.Clock(name, start)
+	local p = DanTools.perf[name] or { n = 0, ms = 0, max = 0 }
+	DanTools.perf[name] = p
+	local took = debugprofilestop() - start
+	p.n, p.ms, p.max = p.n + 1, p.ms + took, math.max(p.max, took)
+end
+
 function DanTools.plain(v)
 	if issecretvalue and issecretvalue(v) then return nil end
 	return v

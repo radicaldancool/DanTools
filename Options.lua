@@ -774,6 +774,11 @@ SlashCmdList.DANTOOLS = function(msg)
 		DanTools:PrintManaLog()
 	elseif word == "mouseover" then
 		DanTools:PrintMouseover()
+	elseif word == "perf" then -- time spent in the map's handlers since the last look
+		for name, p in pairs(DanTools.perf) do
+			print(("|cffffd100DanTools|r %s: %d runs, %.1f ms, worst %.1f"):format(name, p.n, p.ms, p.max))
+		end
+		wipe(DanTools.perf)
 	else
 		Options.Toggle()
 	end

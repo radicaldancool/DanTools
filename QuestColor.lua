@@ -496,7 +496,7 @@ end
 
 local logTint = tinter()
 
-local function refreshLog()
+local function refreshLogNow()
 	local scroll = QuestScrollFrame
 	if not scroll then return end
 	local db = tool.db
@@ -602,6 +602,12 @@ local function hookQuestieLines()
 		hooksecurefunc(line.label, "SetText", function() questieLine(line) end)
 		i = i + 1
 	end
+end
+
+local function refreshLog()
+	local start = debugprofilestop()
+	refreshLogNow()
+	DanTools.Clock("Quest Colors", start)
 end
 
 local function scanTrackers()

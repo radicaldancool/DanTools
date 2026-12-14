@@ -302,8 +302,8 @@ end
 
 local function checkPlates()
 	if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
-	for _, plate in ipairs(C_NamePlate.GetNamePlates()) do
-		local unit = plate.UnitFrame and plain(plate.UnitFrame.unit)
+	for _, frame in ipairs(C_NamePlate.GetNamePlates()) do
+		local unit = frame.UnitFrame and plain(frame.UnitFrame.unit)
 		if type(unit) == "string" then
 			check(unit)
 			plate(unit)

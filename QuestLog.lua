@@ -552,9 +552,38 @@ local function layout(off)
 end
 
 local syncButtons
-function run()
+local function runNow()
+	local start = debugprofilestop()
 	if tool.db and tool.db.enabled then layout() end
 	if syncButtons and tool.db then syncButtons() end
+	DanTools.Clock("Quest Log", start)
+end
+
+-- The game redoes the list several times as the map opens, and each of those lands here. The first
+-- in a frame is done at once; the rest of that frame's are done together, once, before it is drawn.
+local ranAt, running
+local later = CreateFrame("Frame")
+later:Hide()
+later:SetScript("OnUpdate", function(self)
+	self:Hide()
+	running = true
+	local ok, err = pcall(runNow)
+	running = false -- even after an error, or the list would never be redone again
+	if not ok then error(err, 0) end
+end)
+
+function run()
+	if running then return end
+	local now = GetTime()
+	if ranAt == now then
+		later:Show()
+		return
+	end
+	ranAt = now
+	running = true
+	local ok, err = pcall(runNow)
+	running = false -- even after an error, or the list would never be redone again
+	if not ok then error(err, 0) end
 end
 
 -- Opens the zone you are in and closes the rest, when you have quests there.

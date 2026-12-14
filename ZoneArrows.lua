@@ -139,7 +139,8 @@ local CROSSINGS = {
 }
 
 -- The same, by map: { [map] = { { x, y, r, dest, known = true }, ... } }. Built the first time it is wanted.
-local known, knownBuilt = {}, false
+local known, knownBuilt, knownTried = {}, false, nil
+local RETRY = 10 -- seconds between tries at the list: the walk over every map is slow, and inside a dungeon it comes up empty
 
 local function toward(map, x, y, dest)
 	-- the way from this spot to the middle of the zone it leads to, on the continent's map
@@ -159,6 +160,10 @@ end
 
 local function readKnown()
 	if knownBuilt then return end
+	local now = GetTime()
+	if knownTried and now - knownTried < RETRY then return end
+	knownTried = now
+	if IsInInstance and IsInInstance() then return end
 	-- zone names to maps, from the world map down
 	local byName = {}
 	local root = C_Map.GetFallbackWorldMapID and C_Map.GetFallbackWorldMapID() or 947
@@ -279,7 +284,7 @@ local function makePin(canvas)
 	return pin
 end
 
-function redraw()
+local function redrawNow()
 	if not (WorldMapFrame and WorldMapFrame.GetCanvas and db) then return end
 	local canvas = WorldMapFrame:GetCanvas()
 	local map = WorldMapFrame:GetMapID()
@@ -297,6 +302,12 @@ function redraw()
 		pin:Show()
 	end
 	for i = #list + 1, #pins do pins[i]:Hide() end
+end
+
+function redraw()
+	local start = debugprofilestop()
+	redrawNow()
+	DanTools.Clock("Zone Arrows", start)
 end
 
 local hooked
