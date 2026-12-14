@@ -40,7 +40,7 @@ local tool = DanTools:AddTool({
 		{ type = "header", label = "Grudge" },
 		{ key = "warn", label = "Screen warning", default = true, needs = "grudgeOn" },
 		{ key = "grudgeSound", label = "Grudge sound", default = true, needs = "grudgeOn" },
-		{ key = "grudgePick", label = "Plays", type = "choice", choices = DanTools.SOUND_CHOICES, default = "Raid warning", needs = "grudgeSound", clip = "EnemyAlert" },
+		{ key = "grudgePick", label = "Plays", type = "choice", choices = DanTools.SOUND_CHOICES, default = "Dan: Grudge", needs = "grudgeSound", clip = "Grudge" },
 		{ type = "header", label = "List" },
 		{ key = "announce", label = "Announce to", type = "choice", choices = { "Party", "Raid", "Guild", "Say" }, default = "Party", needs = "list" },
 		{ key = "grudgeOnly", label = "Grudge only", default = false, needs = "grudgeOn" },
@@ -93,7 +93,7 @@ local function alertSound(grudge, now)
 	end
 	if grudge and now - lastWarning >= MIN_GAP then
 		lastWarning = now
-		if not DanTools.PlayPick(tool.db.grudgePick, "EnemyAlert") then PlaySound(GRUDGE_SOUND, "Master") end
+		if not DanTools.PlayPick(tool.db.grudgePick, "Grudge") then PlaySound(GRUDGE_SOUND, "Master") end
 	end
 end
 
@@ -542,6 +542,10 @@ function tool:OnLoad()
 	local db, grudge = self.db, DanTools.byKey.grudge
 	if db.ownSound == false then db.soundPick = "Ping" end -- "Custom sound" off, from before sounds could be picked
 	db.ownSound = nil
+	if not db.grudgeClip then -- once: the grudge alert has its own clip now, in place of the raid warning it began with
+		db.grudgeClip = true
+		if db.grudgePick == "Raid warning" then db.grudgePick = "Dan: Grudge" end
+	end
 	if not db.merged then
 		db.merged = true
 		local listWas, grudgeWas = db.enabled, grudge and grudge.db.enabled

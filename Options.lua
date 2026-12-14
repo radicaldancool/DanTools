@@ -98,6 +98,8 @@ local function pickColor(r, g, b, a, hasAlpha, onChange)
 end
 
 -- A small color square that opens the color picker. get() returns { r, g, b, a }; set gets a new one.
+DanTools.PickColor = pickColor
+
 local function swatch(page, get, set)
 	local s = CreateFrame("Button", nil, page)
 	s:SetSize(20, 20)

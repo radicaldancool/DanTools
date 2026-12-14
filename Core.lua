@@ -33,11 +33,17 @@ function DanTools.PlayOwnSound(name)
 	return (ok and played) and true or false
 end
 -- What an alert can play: this addon's own clip for it, or one of the game's sounds.
-DanTools.SOUND_CHOICES = { "Dan: Enemy", "Dan: Drink", "Dan: Level up", "Dan: Quest", "Charge", "Ping", "Raid warning", "Ready check", "Level up", "Quest done",
+DanTools.SOUND_CHOICES = { "Dan: Enemy", "Dan: Drink", "Dan: Level up", "Dan: Quest", "Dan: Spotted", "Dan: Grudge",
+	"Death: Wammy", "Death: Drums", "Death: Trombone", "Death: Toll", "Death: Arcade", "Death: Wasted",
+	"Ping", "Raid warning", "Ready check", "Level up", "Quest done",
 	"Whisper", "Alarm", "Queue pop", "Coins", "Bell" }
 -- the choices that are this addon's clips: any alert can play any of them
 local OWN_SOUNDS = { ["Dan: Enemy"] = "EnemyAlert", ["Dan: Drink"] = "Drink", ["Dan: Level up"] = "LevelUp",
-	["Dan: Quest"] = "QuestAccept", ["Charge"] = "Charge" }
+	["Dan: Quest"] = "QuestAccept", ["Death: Wammy"] = "Charge", ["Death: Drums"] = "Drums", ["Death: Trombone"] = "Trombone",
+	["Death: Toll"] = "Toll", ["Death: Arcade"] = "Arcade", ["Death: Wasted"] = "Wasted", ["Dan: Spotted"] = "Spotted", ["Dan: Grudge"] = "Grudge" }
+-- names the death sounds went by before they said so
+local RENAMED = { Charge = "Death: Wammy", Drums = "Death: Drums", Trombone = "Death: Trombone", Toll = "Death: Toll",
+	Arcade = "Death: Arcade", Wasted = "Death: Wasted" }
 local CLIP_CHOICE = {} -- clip -> its choice
 for choice, clip in pairs(OWN_SOUNDS) do CLIP_CHOICE[clip] = choice end
 local GAME_SOUNDS = { ["Ping"] = 3175, ["Raid warning"] = 8959, ["Ready check"] = 8960, ["Level up"] = 888,
@@ -812,6 +818,7 @@ loader:SetScript("OnEvent", function(self, event)
 				end
 				-- "DanTools" used to mean the alert's own clip: now that clip goes by its name
 				if o.clip and db[o.key] == "DanTools" and CLIP_CHOICE[o.clip] then db[o.key] = CLIP_CHOICE[o.clip] end
+				if o.clip and RENAMED[db[o.key]] then db[o.key] = RENAMED[db[o.key]] end
 			end
 			if tool.display then
 				db.look = db.look or {}
