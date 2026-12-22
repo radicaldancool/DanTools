@@ -7,7 +7,58 @@ local tool = DanTools:AddTool({
 	key = "questitem",
 	name = "Quest Item",
 	desc = "Quest name on item tooltips",
+	options = {
+		{ key = "reward", label = "Turn-in reward", default = true },
+	},
 })
+
+-- Things handed in for one fixed reward: a Darkmoon card's suit, or its deck, to the trinket it makes.
+local SUITS = {
+	Beasts = { 19288, "Darkmoon Card: Blue Dragon" },
+	Warlords = { 19287, "Darkmoon Card: Heroism" },
+	Elementals = { 19289, "Darkmoon Card: Maelstrom" },
+	Portals = { 19290, "Darkmoon Card: Twisting Nether" },
+}
+
+local function rewardOf(name)
+	if not name then return end
+	local suit = name:match("^%a+ of (%a+)$") or name:match("^(%a+) Deck$")
+	return suit and SUITS[suit]
+end
+
+-- What a reward does: its "Equip:" and "Use:" lines, read off a tooltip nobody sees. Empty till the
+-- game has the item's details, which it fetches on the first ask.
+local scan
+local effects = {}
+local function effectsOf(id)
+	if effects[id] then return effects[id] end
+	scan = scan or CreateFrame("GameTooltip", "DanToolsRewardScan", nil, "GameTooltipTemplate")
+	scan:SetOwner(WorldFrame, "ANCHOR_NONE")
+	scan:ClearLines()
+	local ok = pcall(scan.SetHyperlink, scan, "item:" .. id)
+	local lines = {}
+	if ok then
+		for i = 2, scan:NumLines() do
+			local line = _G["DanToolsRewardScanTextLeft" .. i]
+			local text = line and DanTools.plain(line:GetText())
+			if type(text) == "string" and (text:find("^Equip:") or text:find("^Use:")) then lines[#lines + 1] = text end
+		end
+	end
+	scan:Hide()
+	if #lines > 0 then effects[id] = lines end
+	return lines
+end
+
+local function addReward(tooltip, name)
+	local reward = rewardOf(name)
+	if not reward then return end
+	local id, plainName = reward[1], reward[2]
+	local _, link = C_Item.GetItemInfo(id)
+	tooltip:AddLine(" ")
+	tooltip:AddLine(link or plainName, 0.64, 0.21, 0.93)
+	for _, text in ipairs(effectsOf(id)) do tooltip:AddLine(text, 0, 1, 0, true) end
+	return true
+end
 
 local byName, byID, dirty = {}, {}, true
 
@@ -90,7 +141,8 @@ local function addTooltip(tooltip, data)
 		local title = fromBags(id)
 		if title then show({ { title = title } }) end
 	end
-	if next(shown) then tooltip:Show() end
+	local rewarded = tool.db.reward and addReward(tooltip, name)
+	if next(shown) or rewarded then tooltip:Show() end
 end
 
 local frame = CreateFrame("Frame")

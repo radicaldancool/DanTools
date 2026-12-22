@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: DanTools
 ## Notes: Small tools. /dantools
-## Version: 2.15.1
+## Version: 2.16.0
 ## IconTexture: Interface\Icons\INV_Misc_Wrench_01
 ## X-Curse-Project-ID: 1821982
 ## SavedVariables: DanToolsAccountDB
@@ -24,6 +24,13 @@ Export.lua
 QuestSound.lua
 QuestItem.lua
 NpcWatch.lua
+ThisWeek.lua
+Debuffs.lua
+BarCopy.lua
+FrameStyle.lua
+LootSparkles.lua
+TargetCast.lua
+Nameplates.lua
 QuestLog.lua
 QuestColor.lua
 ZoneArrows.lua

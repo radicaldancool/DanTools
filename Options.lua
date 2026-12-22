@@ -526,7 +526,7 @@ local function buildToolPage(tool)
 	for _, o in ipairs(tool.options or {}) do
 		if o.type == "header" then
 			header(page, o.label)
-		else
+		elseif not o.own then -- "own": the tool draws that one itself, on its picture below
 			optionRow(page, tool, o)
 		end
 	end
@@ -606,10 +606,22 @@ function Options.Select(key)
 	Options.RefreshList()
 end
 
-local function listButton(key, name, index)
-	local b = CreateFrame("Button", nil, window)
+local listChild -- the list of tools, inside its own scrolling frame
+
+-- The list, under headings: { heading, the keys of the tools under it }. A tool in none of them
+-- goes under "Other".
+local CATEGORIES = {
+	{ "Frames", { "framestyle", "nameplates", "targetcast", "buffs", "debuffs", "targetbuffs", "targetdebuffs" } },
+	{ "Combat", { "enemy", "grudge", "mouseover", "clickcast" } },
+	{ "Action Bars", { "barcopy", "barranks" } },
+	{ "Quests", { "quest", "questitem", "questlog", "questcolor", "npcwatch", "zonearrows", "lootsparkles" } },
+	{ "Items", { "bagvalue", "ilvl", "export" } },
+}
+
+local function listButton(key, name, y)
+	local b = CreateFrame("Button", nil, listChild)
 	b:SetSize(144, 22)
-	b:SetPoint("TOPLEFT", 10, -38 - (index - 1) * 23)
+	b:SetPoint("TOPLEFT", 4, -y)
 	b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
 	b.selected = b:CreateTexture(nil, "BACKGROUND")
 	b.selected:SetAllPoints()
@@ -645,16 +657,81 @@ local function build()
 	local close = CreateFrame("Button", nil, window, "UIPanelCloseButton")
 	close:SetPoint("TOPRIGHT", -2, -2)
 
-	listButton("general", "General", 1)
-	listButton("sounds", "Sounds", 2)
-	local listed = 2
-	for _, tool in ipairs(DanTools.tools) do
-		local group = GROUPS[tool.group] and tool.group
-		if not tool.hidden and not (group and listButtons[group]) then
-			listed = listed + 1
-			listButton(group or tool.key, group and GROUPS[group] or tool.name, listed)
+	-- the list scrolls by the mouse wheel once it is longer than the window; a thin bar shows where
+	local listScroll = CreateFrame("ScrollFrame", nil, window)
+	listScroll:SetPoint("TOPLEFT", 6, -38)
+	listScroll:SetPoint("BOTTOMLEFT", 6, 12)
+	listScroll:SetWidth(152)
+	listChild = CreateFrame("Frame", nil, listScroll)
+	listChild:SetSize(152, 10)
+	listScroll:SetScrollChild(listChild)
+	local thumb = listScroll:CreateTexture(nil, "OVERLAY")
+	thumb:SetColorTexture(1, 0.82, 0, 0.5)
+	thumb:SetWidth(2)
+	local function place(to)
+		local view, all = listScroll:GetHeight(), listChild:GetHeight()
+		local most = math.max(0, all - view)
+		to = math.max(0, math.min(most, to))
+		listScroll:SetVerticalScroll(to)
+		thumb:SetShown(most > 0)
+		if most > 0 then
+			local tall = math.max(20, view * view / all)
+			thumb:SetHeight(tall)
+			thumb:ClearAllPoints()
+			thumb:SetPoint("TOPRIGHT", listScroll, "TOPRIGHT", 0, -(view - tall) * to / most)
 		end
 	end
+	listScroll:EnableMouseWheel(true)
+	listScroll:SetScript("OnMouseWheel", function(self, turn) place(self:GetVerticalScroll() - turn * 46) end)
+	listScroll:SetScript("OnSizeChanged", function(self) place(self:GetVerticalScroll()) end)
+	listScroll:SetScript("OnShow", function(self) place(self:GetVerticalScroll()) end)
+
+	local y = 0
+	local function entry(key, name)
+		listButton(key, name, y)
+		y = y + 23
+	end
+	local function heading(name)
+		local fs = listChild:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		fs:SetPoint("TOPLEFT", 6, -(y + 8))
+		fs:SetText(name:upper())
+		fs:SetTextColor(1, 0.82, 0, 0.8)
+		local line = listChild:CreateTexture(nil, "ARTWORK")
+		line:SetColorTexture(1, 0.82, 0, 0.25)
+		line:SetHeight(1)
+		line:SetPoint("TOPLEFT", 6, -(y + 21))
+		line:SetPoint("TOPRIGHT", -8, -(y + 21))
+		y = y + 25
+	end
+	entry("general", "General")
+	entry("sounds", "Sounds")
+	-- the shared pages (the info displays) sit with the first two
+	for _, tool in ipairs(DanTools.tools) do
+		local group = GROUPS[tool.group] and tool.group
+		if group and not tool.hidden and not listButtons[group] then entry(group, GROUPS[group]) end
+	end
+	local placed = {}
+	for _, category in ipairs(CATEGORIES) do
+		local any
+		for _, key in ipairs(category[2]) do
+			local tool = DanTools.byKey[key]
+			if tool and not tool.hidden and not GROUPS[tool.group] then
+				if not any then heading(category[1]) end
+				any = true
+				placed[key] = true
+				entry(key, tool.name)
+			end
+		end
+	end
+	local other
+	for _, tool in ipairs(DanTools.tools) do
+		if not tool.hidden and not GROUPS[tool.group] and not placed[tool.key] then
+			if not other then heading("Other") end
+			other = true
+			entry(tool.key, tool.name)
+		end
+	end
+	listChild:SetHeight(y)
 	local divider = window:CreateTexture(nil, "ARTWORK")
 	divider:SetColorTexture(1, 1, 1, 0.12)
 	divider:SetWidth(1)
@@ -779,6 +856,119 @@ SlashCmdList.DANTOOLS = function(msg)
 			print(("|cffffd100DanTools|r %s: %d runs, %.1f ms, worst %.1f"):format(name, p.n, p.ms, p.max))
 		end
 		wipe(DanTools.perf)
+	elseif word == "dump" then -- how the game builds a frame, saved for reading after a reload
+		local lines = {}
+		DanTools.account.dump = lines -- kept even if a step below fails
+		local function step(what, fn, ...)
+			local ok, err = pcall(fn, ...)
+			if not ok then
+				lines[#lines + 1] = "!! " .. what .. ": " .. tostring(err)
+				print("|cffffd100DanTools|r dump " .. what .. ": " .. tostring(err))
+			end
+		end
+		local function fields(frame)
+			local keys = {}
+			for key, value in pairs(frame) do
+				if type(key) == "string" and type(value) == "table" and #keys < 40 then keys[#keys + 1] = key end
+			end
+			table.sort(keys)
+			return table.concat(keys, ",")
+		end
+		local function walk(frame, depth, label)
+			if depth > 7 or #lines > 1100 then return end
+			local ok, kind = pcall(frame.GetObjectType, frame)
+			if not ok then return end
+			local name = frame.GetName and frame:GetName() or ""
+			local w, h
+			if frame.GetSize then w, h = frame:GetSize() end
+			w, h = DanTools.plain(w), DanTools.plain(h)
+			lines[#lines + 1] = ("%s%s [%s] %s %s %dx%d {%s}"):format(("  "):rep(depth), label or "", kind, name or "",
+				frame.IsShown and frame:IsShown() and "shown" or "hidden", w or 0, h or 0, fields(frame))
+			if frame.GetChildren then
+				for i, child in ipairs({ frame:GetChildren() }) do walk(child, depth + 1, "c" .. i) end
+			end
+			if frame.GetRegions and depth < 7 then
+				for i, region in ipairs({ frame:GetRegions() }) do
+					local rok, rkind = pcall(region.GetObjectType, region)
+					if rok and #lines <= 1100 then
+						lines[#lines + 1] = ("%sr%d [%s] %s %s"):format(("  "):rep(depth + 1), i, rkind, region:GetName() or "",
+							region.GetAtlas and region:GetAtlas() or region.GetTexture and tostring(region:GetTexture()) or "")
+					end
+				end
+			end
+		end
+		-- the target's nameplate first, when it has one up
+		local plate
+		step("find plate", function()
+			plate = C_NamePlate.GetNamePlateForUnit("target")
+		end)
+		local mine = plate ~= nil
+		if not plate then -- any plate on screen will do: they are all built alike
+			step("any plate", function() plate = C_NamePlate.GetNamePlates()[1] end)
+		end
+		lines[#lines + 1] = "== plate " .. tostring(plate ~= nil) .. " target's " .. tostring(mine) .. " target " .. tostring(UnitExists("target")) .. " count " .. tostring(C_NamePlate and C_NamePlate.GetNamePlates and #C_NamePlate.GetNamePlates() or "-")
+			.. " driver " .. type(NamePlateDriverFrame) .. " setup " .. type(DefaultCompactNamePlateFrameSetup) .. " cuf " .. type(CompactUnitFrame_UpdateHealthColor)
+		if plate then step("plate", function()
+			step("walk", walk, plate, 0)
+			local uf = plate.UnitFrame
+			for _, key in ipairs({ "healthBar", "HealthBarsContainer", "castBar", "CastBar", "name", "LevelFrame", "selectionHighlight", "border", "Border", "RaidTargetFrame", "ClassificationFrame", "AurasFrame", "BuffFrame" }) do
+				local part = uf and uf[key]
+				if part and part.GetObjectType then
+					local w, h = 0, 0
+					if part.GetSize then pcall(function() w, h = part:GetSize() end) end
+					local p = {}
+					pcall(function() if part:GetNumPoints() > 0 then p = { part:GetPoint(1) } end end)
+					local rel = p[2] and (p[2].GetName and p[2]:GetName() or p[2].GetObjectType and p[2]:GetObjectType()) or ""
+					lines[#lines + 1] = ("part %s [%s] %dx%d shown %s point %s %s %s %s %s"):format(key, part:GetObjectType(), DanTools.plain(w) or -1, DanTools.plain(h) or -1,
+						tostring(part.IsShown and part:IsShown()), tostring(p[1]), tostring(rel), tostring(p[3]), tostring(p[4]), tostring(p[5]))
+				end
+			end
+		end) end
+		for _, name in ipairs({ "TargetFrame", "PlayerFrame" }) do
+			if _G[name] and #lines < 600 then
+				lines[#lines + 1] = "== " .. name
+				step(name, walk, _G[name], 0)
+			end
+		end
+		-- the heal overlay on the player's health bar, as it is this moment
+		local function say(v)
+			if v == nil then return "nil" end
+			local p = DanTools.plain(v)
+			return p == nil and "secret" or tostring(p)
+		end
+		local function try(obj, method, ...)
+			if not obj or not obj[method] then return "-" end
+			local ok, a, b, c, d, e = pcall(obj[method], obj, ...)
+			if not ok then return "err" end
+			if type(b) == "table" then b = b.GetName and b:GetName() or (b.GetObjectType and b:GetObjectType()) or "tbl" end
+			return say(a) .. (b ~= nil and "," .. say(b) or "") .. (c ~= nil and "," .. say(c) or "") .. (d ~= nil and "," .. say(d) or "") .. (e ~= nil and "," .. say(e) or "")
+		end
+		local hb = PlayerFrame and PlayerFrame.healthbar
+		lines[#lines + 1] = "== heals: api " .. type(UnitGetIncomingHeals) .. " calc " .. type(CreateUnitHealPredictionCalculator)
+			.. " incoming " .. (UnitGetIncomingHeals and try({ f = function() return UnitGetIncomingHeals("player") end }, "f") or "-")
+		if hb then
+			lines[#lines + 1] = "health size " .. try(hb, "GetSize") .. " level " .. try(hb, "GetFrameLevel") .. " tex " .. try(hb:GetStatusBarTexture(), "GetSize")
+				.. " layer " .. try(hb:GetStatusBarTexture(), "GetDrawLayer")
+			for _, key in ipairs({ "MyHealPredictionBar", "OtherHealPredictionBar", "TotalAbsorbBar", "HealAbsorbBar", "AnimatedLossBar" }) do
+				local bar = hb[key]
+				if bar then
+					local fill = bar.Fill
+					lines[#lines + 1] = key .. " [" .. try(bar, "GetObjectType") .. "] shown " .. try(bar, "IsShown") .. " vis " .. try(bar, "IsVisible")
+						.. " a " .. try(bar, "GetAlpha") .. " lvl " .. try(bar, "GetFrameLevel") .. " size " .. try(bar, "GetSize")
+						.. " pts " .. try(bar, "GetNumPoints") .. " p1 " .. try(bar, "GetPoint", 1) .. " p2 " .. try(bar, "GetPoint", 2)
+					if fill then
+						lines[#lines + 1] = "  fill shown " .. try(fill, "IsShown") .. " a " .. try(fill, "GetAlpha") .. " size " .. try(fill, "GetSize")
+							.. " tex " .. try(fill, "GetTexture") .. " atlas " .. try(fill, "GetAtlas") .. " masks " .. try(fill, "GetNumMaskTextures")
+							.. " layer " .. try(fill, "GetDrawLayer") .. " color " .. try(fill, "GetVertexColor") .. " p1 " .. try(fill, "GetPoint", 1)
+					end
+					if bar.GetStatusBarTexture then
+						lines[#lines + 1] = "  bar value " .. try(bar, "GetValue") .. " minmax " .. try(bar, "GetMinMaxValues") .. " tex " .. try(bar:GetStatusBarTexture(), "GetSize")
+					end
+				end
+			end
+		end
+		DanTools.account.dump = lines
+		print("|cffffd100DanTools|r dump: " .. #lines)
 	else
 		Options.Toggle()
 	end

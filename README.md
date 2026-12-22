@@ -18,8 +18,15 @@ on-screen display can be dragged, locked and restyled (font, size, background, b
 | Item Level | Item level on gear in your bags and on the character screen. |
 | Export | Copy your gear, bags and talents as text, from a button on each window. |
 | Quest Sound | Plays a clip when you accept a quest. |
-| Quest Item | Shows which quest an item is for on its tooltip. |
+| Bar Copy | Copies your action bars on demand and pastes them back: copy in one spec, switch, paste in the other. Paste everything, all form bars, or only the cat or bear bar. `/bars copy`, `/bars paste`. |
+| Loot Sparkles | Keeps the game's sparkle on quest loot switched on, at login and whenever a graphics preset turns it off. |
+| Target Cast Bar | Puts your target's cast bar wherever you drag it, at a size you pick. |
+| Nameplates | Flattens the game's nameplates: a plain health block on a dark back, no dimming of plates that are not your target, and no plaque behind the level number. |
+| Frame Style | Makes the game's own player and target frames blockier: flat health and power bars in your own colors (with Blizzard and high contrast presets, class colored health and power colored by type), hidden border art, square portraits that can be sized, moved or fitted to the bars, a name bar with its own back, and separate sliders for the player and target frames. The target of target and pet frames follow along. Starts off. |
+| Quest Item | Shows which quest an item is for on its tooltip. Darkmoon cards and decks also show the trinket they turn in for, and what it does. |
 | NPC Watch | Alerts when an NPC you are after comes into view: quest targets you need one of, and names you add with `/watch`. A small list shows the ones for your zone; click a row, or use the key binding, to target. |
+| This Week | What changes on a schedule: the "In Demand" weekly quest and its three bosses, other weeklies in your log, raid lockouts, calendar events, and time to the daily and weekly resets. The weekly is learned when it is offered to you, in your log or turned in, and is then known to all your characters until the reset. |
+| Buffs, Debuffs, Target Buffs, Target Debuffs | Your buffs and debuffs, and your target's, each in a bar of its own in place of the game's, with your own columns, rows, spacing, icon size, text sizes, orientation and fill direction. Target debuffs can show only yours. All start off. |
 | Quest Log | Compact quest list on the map: smaller zone headers, tighter rows, current zone on top. Groups zones, dungeons, raids, PvP, class, profession and event quests under their own labels; a click on a label folds the group. Boxes on groups and zones track or untrack everything in them. Zones and quests can be sorted. |
 | Quest Colors | Colors quests by kind (reputation, dungeon, raid, PvP, group, class, profession, event, repeatable, normal) and marks quests new to Forever with a second color. One or two colors per kind. Shows on Questie's map icons, the quest log, the tracker, objectives and the quest page. Kinds beyond dungeon, raid, PvP and group need Questie. |
 | Zone Arrows | Green arrows on the world map at zone entrances. Known crossings are shown up front; others are learned as you walk between zones. Covers the new zones Leatrix Maps has none for. Shift-right-click an arrow to remove it. |
