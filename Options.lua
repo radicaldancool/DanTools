@@ -856,6 +856,9 @@ SlashCmdList.DANTOOLS = function(msg)
 			print(("|cffffd100DanTools|r %s: %d runs, %.1f ms, worst %.1f"):format(name, p.n, p.ms, p.max))
 		end
 		wipe(DanTools.perf)
+	elseif word == "buffs" then -- what a right-click on a buff saw, said in chat as it happens
+		DanTools.account.buffDebug = not DanTools.account.buffDebug or nil
+		print("|cffffd100DanTools|r buffs debug " .. (DanTools.account.buffDebug and "on" or "off"))
 	elseif word == "dump" then -- how the game builds a frame, saved for reading after a reload
 		local lines = {}
 		DanTools.account.dump = lines -- kept even if a step below fails
@@ -924,6 +927,39 @@ SlashCmdList.DANTOOLS = function(msg)
 				end
 			end
 		end) end
+		-- what the mouse is on right now, and where the target frame answers it
+		step("hover", function()
+			local function rect(f)
+				if not f then return "nil" end
+				local ok, text = pcall(function()
+					return ("%s L%.0f R%.0f T%.0f B%.0f sc%.2f mouse %s lvl %s strata %s"):format(tostring(f.GetName and f:GetName()), f:GetLeft() or -1, f:GetRight() or -1,
+						f:GetTop() or -1, f:GetBottom() or -1, f:GetEffectiveScale() or 0, tostring(f.IsMouseEnabled and f:IsMouseEnabled()),
+						tostring(f.GetFrameLevel and f:GetFrameLevel()), tostring(f.GetFrameStrata and f:GetFrameStrata()))
+				end)
+				return ok and text or "err " .. tostring(text)
+			end
+			local x, y = GetCursorPosition()
+			local us = UIParent:GetEffectiveScale()
+			lines[#lines + 1] = ("== hover cursor %.0f %.0f (ui %.0f %.0f) mouseover unit %s"):format(x, y, x / us, y / us, tostring(UnitExists("mouseover")))
+			local foci = GetMouseFoci and GetMouseFoci() or { GetMouseFocus and GetMouseFocus() }
+			for i, f in ipairs(foci) do lines[#lines + 1] = "focus " .. i .. " " .. rect(f) end
+			local t = _G.TargetFrame
+			if t then
+				lines[#lines + 1] = "target " .. rect(t)
+				local okI, a, b, c, d = pcall(t.GetHitRectInsets, t)
+				lines[#lines + 1] = "insets " .. tostring(okI) .. " " .. tostring(a) .. " " .. tostring(b) .. " " .. tostring(c) .. " " .. tostring(d)
+					.. " over " .. tostring(t.IsMouseOver and t:IsMouseOver())
+				lines[#lines + 1] = "health " .. rect(t.healthbar)
+				lines[#lines + 1] = "power " .. rect(t.manabar)
+				local at = t.healthbar and t.healthbar:GetParent()
+				for i = 1, 5 do
+					if not at or at == t then break end
+					lines[#lines + 1] = "up" .. i .. " " .. rect(at)
+					at = at:GetParent()
+				end
+			end
+			for name, text in pairs(DanTools.reachLog or {}) do lines[#lines + 1] = "reach " .. name .. " " .. text end
+		end)
 		for _, name in ipairs({ "TargetFrame", "PlayerFrame" }) do
 			if _G[name] and #lines < 600 then
 				lines[#lines + 1] = "== " .. name

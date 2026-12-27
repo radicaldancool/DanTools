@@ -349,7 +349,9 @@ local function resize(name, root)
 		power:SetPoint("TOPLEFT", outer, "BOTTOMLEFT", 0, -1)
 		power:SetSize(db[p .. "PowerW"], db[p .. "PowerH"])
 		s.changed = true
-		pcall(reach, root, s, true, outer, power)
+		local okReach, errReach = pcall(reach, root, s, true, outer, power)
+		DanTools.reachLog = DanTools.reachLog or {}
+		DanTools.reachLog[name] = tostring(okReach) .. " " .. tostring(errReach)
 	elseif s.changed then
 		if s.box then
 			repoint(s.box, s.bp)

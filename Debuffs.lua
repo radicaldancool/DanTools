@@ -312,22 +312,89 @@ end)
 -- A right-click takes a buff off, out of a fight. The game's icons won't say where they are or
 -- what they hold, so the buff is named by the tooltip the icon under the mouse has up, and failing
 -- that by the place in the bar the mouse is at.
+-- Any tooltip on screen that is not the usual one: the game may show an icon's in a frame of its own.
+local lastScan, lastTip, lastLabel = 0, nil, nil
+local function otherTip()
+	-- a tooltip found before is asked first, and the whole sweep runs a few times a second at most
+	if lastTip then
+		local ok, shown = pcall(function() return plain(lastTip:IsShown()) end)
+		if ok and shown then return lastTip, lastLabel end
+	end
+	if GetTime() - lastScan < 0.3 then return end
+	lastScan = GetTime()
+	local found, label
+	local f = EnumerateFrames()
+	local n = 0
+	while f and n < 20000 do
+		n = n + 1
+		local ok, hit, text = pcall(function()
+			if f == GameTooltip or f:GetObjectType() ~= "GameTooltip" or not plain(f:IsShown()) then return end
+			return true, tostring(f:GetName())
+		end)
+		if ok and hit then
+			found, label = f, text
+			break
+		end
+		f = EnumerateFrames(f)
+	end
+	lastTip, lastLabel = found, label
+	return found, label
+end
+
+local function firstLine(tip)
+	local name = tip.GetName and tip:GetName()
+	local line = name and _G[name .. "TextLeft1"]
+	if not line then
+		for _, region in ipairs({ tip:GetRegions() }) do
+			if region.GetObjectType and region:GetObjectType() == "FontString" and region:GetText() then
+				line = region
+				break
+			end
+		end
+	end
+	return line
+end
+
 local function tipAura()
-	local tip = GameTooltip
-	if not tip or not tip:IsShown() then return end
+	local tip, other = GameTooltip, nil
+	if not tip or not tip:IsShown() then
+		local okScan, alt, label = pcall(otherTip)
+		if not okScan or not alt then return nil, nil, nil, "no tooltip" .. (okScan and "" or " scan failed " .. tostring(alt)) end
+		tip, other = alt, label
+	end
 	local okOwner, owner = pcall(tip.GetOwner, tip)
-	if not okOwner or not owner or not made[owner] then return end
+	if not other and (not okOwner or not owner) then return nil, nil, nil, "no owner " .. tostring(owner) end
+	if not okOwner then owner = nil end
+	-- the tooltip counts when it hangs off one of this bar's icons, or anything inside the bar
+	local ours, at, trail = false, owner, {}
+	for _ = 1, 6 do
+		if not at then break end
+		local okName, label = pcall(function() return (at.GetObjectType and at:GetObjectType() or "?") .. ":" .. tostring(at.GetName and at:GetName()) end)
+		trail[#trail + 1] = okName and label or "?"
+		if made[at] or at == holder or at == container then ours = true break end
+		local okUp, up = pcall(at.GetParent, at)
+		at = okUp and up or nil
+	end
+	-- the game hangs an icon's tooltip off the whole screen: that counts only with the mouse on the bar
+	local loose = not ours and (other or owner == UIParent)
+	if not ours and not loose then return nil, nil, nil, "owner " .. table.concat(trail, ">") end
+	local kind
 	local id, name
 	if tip.GetPrimaryTooltipData then
 		local ok, data = pcall(tip.GetPrimaryTooltipData, tip)
-		if ok and type(data) == "table" then id = plain(data.id) end
+		if ok and type(data) == "table" then id, kind = plain(data.id), plain(data.type) end
 	end
-	local line = _G.GameTooltipTextLeft1
+	local okLine, line = pcall(firstLine, tip)
+	if not okLine then line = nil end
 	if line then
 		local ok, text = pcall(line.GetText, line)
 		if ok then name = plain(text) end
 	end
-	return id, name, true
+	local AURA = Enum and Enum.TooltipDataType and Enum.TooltipDataType.UnitAura
+	local why = (other and "tip " .. tostring(other) .. " owner " .. table.concat(trail, ">") or loose and "screen" or "owner ok") .. " kind " .. tostring(kind)
+	-- a tooltip that says it is something other than a buff is never used
+	if kind and AURA and kind ~= AURA then return nil, nil, nil, why .. " not aura" end
+	return id, name, loose and "loose" or true, why
 end
 
 local function mouseSlot()
@@ -347,12 +414,73 @@ local function mouseSlot()
 	return cy * db.cols + cx + 1
 end
 
+-- The tooltip is often gone by the time the button comes up, so the last one read while the mouse
+-- sat on an icon is kept: for that place in the bar only, and not for long.
+local seen = {}
+local function buffCount()
+	local n = 0
+	for i = 1, 40 do
+		local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, spec.filter)
+		if not ok or not aura then break end
+		n = i
+	end
+	return n
+end
+-- A click on an icon goes through it to the world: one catcher a filled place stops that. They take
+-- clicks only, so the icon underneath still gets the mouse for its tooltip.
+local catchers = {}
+local function catch(on)
+	local squares = handle and handle.squares
+	if not squares then return end
+	local n = on and buffCount() or 0
+	for i = 1, math.max(n, #catchers) do
+		local c = catchers[i]
+		if i <= n and squares[i] and squares[i]:IsShown() then
+			if not c then
+				c = CreateFrame("Frame", nil, holder)
+				c:SetFrameLevel(holder:GetFrameLevel() + 30)
+				c:EnableMouse(true)
+				if c.SetMouseMotionEnabled then c:SetMouseMotionEnabled(false) end
+				catchers[i] = c
+			end
+			c:SetAllPoints(squares[i])
+			c:Show()
+		elseif c then
+			c:Hide()
+		end
+	end
+end
+local watch, waited = CreateFrame("Frame"), 0
+watch:SetScript("OnUpdate", function(_, elapsed)
+	waited = waited + elapsed
+	if waited < 0.05 then return end
+	waited = 0
+	if not spec.cancel or not holder or not tool.db then return end
+	local live = holder:IsShown() and tool.db.enabled and tool.db.tips and not handle:IsShown() and true or false
+	pcall(catch, live)
+	if not live then return end
+	local okSlot, slot = pcall(mouseSlot)
+	if not okSlot or not slot then seen.slot, seen.id, seen.name = nil, nil, nil return end
+	if slot ~= seen.slot then seen.slot, seen.id, seen.name, seen.trail, seen.last = slot, nil, nil, nil, nil end
+	local okTip, id, name, onIcon, why = pcall(tipAura)
+	if okTip and onIcon and (id or name) then
+		seen.id, seen.name, seen.at, seen.count = id, name, GetTime(), buffCount()
+	end
+	-- what hovering found, for the click's record
+	local said = tostring(okTip and why or id) .. " id " .. tostring(okTip and id) .. " name " .. tostring(okTip and name)
+	if said ~= seen.last then
+		if DanTools.account.buffDebug then print("|cffffd100buffs|r hover slot " .. slot .. ": " .. said) end
+		seen.last = said
+		seen.trail = (seen.trail and #seen.trail < 400 and seen.trail .. " / " or "") .. said
+	end
+end)
+
 local clicks = CreateFrame("Frame")
 clicks:SetScript("OnEvent", function(_, _, mouse)
 	if mouse ~= "RightButton" or not holder or not holder:IsShown() then return end
 	local note = {} -- what happened, kept for reading if it goes wrong
 	if InCombatLockdown() then return end
-	local okTip, id, name, onIcon = pcall(tipAura)
+	local okTip, id, name, onIcon, why = pcall(tipAura)
 	if not okTip then
 		note[#note + 1] = "tip failed " .. tostring(id)
 		id, name, onIcon = nil, nil, nil
@@ -362,7 +490,14 @@ clicks:SetScript("OnEvent", function(_, _, mouse)
 		note[#note + 1] = "slot failed " .. tostring(slot)
 		slot = nil
 	end
-	note[#note + 1] = "tip " .. tostring(onIcon) .. " id " .. tostring(id) .. " name " .. tostring(name) .. " slot " .. tostring(slot)
+	note[#note + 1] = "tip " .. tostring(onIcon) .. " id " .. tostring(id) .. " name " .. tostring(name) .. " slot " .. tostring(slot) .. " why " .. tostring(why)
+	if onIcon == "loose" and not slot then id, name, onIcon = nil, nil, nil end
+	note[#note + 1] = "hover " .. tostring(seen.trail)
+	if not (id or name) and slot and seen.slot == slot and (seen.id or seen.name) then
+		local age = GetTime() - (seen.at or 0)
+		note[#note + 1] = "kept " .. tostring(seen.id) .. " " .. tostring(seen.name) .. " age " .. string.format("%.1f", age) .. " count " .. tostring(seen.count)
+		if age < 6 and seen.count == buffCount() then id, name, onIcon = seen.id, seen.name, true end
+	end
 	if not onIcon and not slot then return end
 	-- the last fifteen clicks on the bar are kept, each one line
 	local log = tool.db.cancelLog
@@ -375,6 +510,7 @@ clicks:SetScript("OnEvent", function(_, _, mouse)
 	local function keep()
 		log[#log + 1] = date("%H:%M:%S ") .. table.concat(note, " | ") .. " | on you: " .. table.concat(names, ", ")
 		while #log > 15 do table.remove(log, 1) end
+		if DanTools.account.buffDebug then print("|cffffd100buffs|r click: " .. table.concat(note, " | ")) end
 	end
 	-- the buffs on you, in the game's order
 	local byId, byName, count = nil, nil, 0
